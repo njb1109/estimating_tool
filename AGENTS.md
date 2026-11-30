@@ -1,0 +1,4 @@
+- Read spec.md before making any change.
+- Pull before starting work, and push after every change that passes validation.
+- Units are US customary; label every number shown to the user.
+- Rerun the validation cases in spec.md after every change.

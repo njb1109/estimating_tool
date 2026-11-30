@@ -32,3 +32,10 @@
 
 **Summary of response:** Committed the existing spec.md changes together with this prompt-log entry and pushed them to the remote repository.
 **Files changed:** spec.md, prompt-logs/Lutin1245.md
+
+## 2026-11-30 14:16
+**Prompt:**
+> read specs.md and reorganize calculations to be easily readable
+
+**Summary of response:** Reorganized the calculations in spec.md into clearly labeled material sections, tables, and step-by-step examples while preserving the existing estimating guidance.
+**Files changed:** spec.md, prompt-logs/Lutin1245.md

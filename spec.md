@@ -1,8 +1,8 @@
 ## Purpose
-
+A desktop app for residential construction estimators that takes in a set of plans and uses a local AI to read the plans and output the estimated quantities of structural materials needed for the home.
 
 ## Inputs
-
+The user inputs a file with all of the plans for the home. They also input any further clarifications the AI needs to output the quantities needed.
 
 ## Calculations
 1 cubic yard = 27 ft³
@@ -248,7 +248,9 @@ Sheet orientation and joints: Stagger panel joints and leave 1/8" gaps at edges 
 
 
 ## Outputs
+The estimated quantities of the structural materials needed for the home
 
+Total square footage of the home
 
 ## Out of scope
 

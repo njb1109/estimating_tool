@@ -7,6 +7,15 @@
 **Summary of response:** Logged the request, committed the existing changes, and pulled the latest remote updates.
 **Files changed:** prompt-logs/rykalama.md
 
+## 2026-11-30 14:26 (local time)
+**Prompt:**
+> Would a desktop work okay as well? We are not gonna include workflows between co workers or anything. It's just for one person to use at a time.
+>
+> @c:\Users\rykal\OneDrive - Brigham Young University\Desktop\CCE 270\cce270\estimating_tool\spec.md
+
+**Summary of response:** Confirmed that a desktop application is appropriate for a single-user estimating tool and recommended a desktop technology stack.
+**Files changed:** prompt-logs/rykalama.md
+
 ## 2026-11-30 14:18 (local time)
 **Prompt:**
 > I am working on the platform and structure section for this. What platform would work for this? Desktop or web app? What languages should we usse to build this? Please provide some suggestions. We are also going to incorporate an AI.

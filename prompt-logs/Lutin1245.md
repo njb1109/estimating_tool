@@ -113,3 +113,10 @@
 
 **Summary of response:** Added balanced screen density guidance for estimate tables, spacing, and quantity alignment; no code was generated.
 **Files changed:** spec.md, prompt-logs/Lutin1245.md
+
+## 2026-11-30 14:46
+**Prompt:**
+> navigation_style=sidebar
+
+**Summary of response:** Documented persistent left-sidebar navigation, view status indicators, and draft-preservation expectations; no code was generated.
+**Files changed:** spec.md, prompt-logs/Lutin1245.md

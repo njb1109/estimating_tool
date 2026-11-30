@@ -365,3 +365,9 @@ This will be a single-user desktop application. It will run on the estimator's c
 - Use balanced density: fit useful estimate rows on screen while keeping controls and sections comfortably spaced.
 - Align numeric values consistently and keep each value close to its unit label.
 - Group related measurements, assumptions, and quantities; avoid crowding the estimate with decorative elements.
+
+### Navigation
+
+- Use a persistent left sidebar to move between project, upload, review, and estimate views.
+- Clearly mark the current view and indicate incomplete or attention-needed sections without relying on color alone.
+- Preserve draft work when moving between views, and warn before discarding unsaved edits.

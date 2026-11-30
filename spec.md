@@ -334,3 +334,10 @@ This will be a single-user desktop application. It will run on the estimator's c
 8. PDF and CSV exports match the finalized estimate shown in the application, including units, waste factors, assumptions, and review status.
 9. With the local model available, plan processing and estimating work without network access; no plan or project data is transmitted externally.
 10. Closing and reopening the application preserves local projects. Deleting a project removes its local project data and associated files after confirmation.
+
+## Look and Feel
+
+### Visual direction
+
+- Use a clean, professional estimator workspace.
+- Prioritize clarity, legibility, and a calm, credible appearance over decorative construction motifs.

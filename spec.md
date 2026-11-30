@@ -347,3 +347,9 @@ This will be a single-user desktop application. It will run on the estimator's c
 - Provide light and dark themes with an in-app switch.
 - Remember the estimator's theme choice between sessions.
 - Maintain readable contrast in both themes and do not rely on color alone to communicate a status.
+
+### Color palette
+
+- Use restrained blueprint blue for primary actions, selected navigation/items, links, and focus indicators.
+- Use neutral surfaces and text colors that preserve clear hierarchy in both themes.
+- Keep status colors distinct from the primary accent and pair them with text or icons.

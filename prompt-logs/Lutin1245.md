@@ -92,3 +92,10 @@
 
 **Summary of response:** Documented a persistent light/dark theme switch and readability requirements for both themes; no code was generated.
 **Files changed:** spec.md, prompt-logs/Lutin1245.md
+
+## 2026-11-30 14:43
+**Prompt:**
+> accent_palette=blue
+
+**Summary of response:** Added restrained blueprint blue as the primary accent and documented neutral, accessible color roles in the spec; no code was generated.
+**Files changed:** spec.md, prompt-logs/Lutin1245.md

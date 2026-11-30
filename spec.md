@@ -389,3 +389,9 @@ This will be a single-user desktop application. It will run on the estimator's c
 - Show one overall progress bar with concise status text and a clearly labeled cancel action.
 - Do not use a multi-stage timeline or per-page progress display.
 - Clearly distinguish completed processing from cancellation or failure.
+
+### Surface style
+
+- Use flat neutral surfaces with subtle dividers to separate sections and table groups.
+- Avoid raised cards, heavy shadows, and decorative panel treatments.
+- Keep the estimate summary visually distinct through typography and spacing rather than elevation.

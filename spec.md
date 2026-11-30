@@ -353,3 +353,9 @@ This will be a single-user desktop application. It will run on the estimator's c
 - Use restrained blueprint blue for primary actions, selected navigation/items, links, and focus indicators.
 - Use neutral surfaces and text colors that preserve clear hierarchy in both themes.
 - Keep status colors distinct from the primary accent and pair them with text or icons.
+
+### Typography
+
+- Use a platform-native sans-serif typeface for interface text.
+- Establish a clear hierarchy for screen titles, section headings, labels, and supporting text.
+- Keep quantity values and their unit labels easy to scan; avoid condensed or decorative typefaces.

@@ -383,3 +383,9 @@ This will be a single-user desktop application. It will run on the estimator's c
 
 - Use text labels alone for navigation and primary actions; do not use decorative or icon-only controls.
 - Keep button labels specific and action-oriented so estimators can tell what will happen before selecting them.
+
+### Processing feedback
+
+- Show one overall progress bar with concise status text and a clearly labeled cancel action.
+- Do not use a multi-stage timeline or per-page progress display.
+- Clearly distinguish completed processing from cancellation or failure.

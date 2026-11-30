@@ -85,3 +85,10 @@
 
 **Summary of response:** Added the selected clean, professional visual direction under the spec's Look and Feel section; no code was generated.
 **Files changed:** spec.md, prompt-logs/Lutin1245.md
+
+## 2026-11-30 14:42
+**Prompt:**
+> theme_behavior=toggle
+
+**Summary of response:** Documented a persistent light/dark theme switch and readability requirements for both themes; no code was generated.
+**Files changed:** spec.md, prompt-logs/Lutin1245.md

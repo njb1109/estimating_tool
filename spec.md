@@ -341,3 +341,9 @@ This will be a single-user desktop application. It will run on the estimator's c
 
 - Use a clean, professional estimator workspace.
 - Prioritize clarity, legibility, and a calm, credible appearance over decorative construction motifs.
+
+### Theme
+
+- Provide light and dark themes with an in-app switch.
+- Remember the estimator's theme choice between sessions.
+- Maintain readable contrast in both themes and do not rely on color alone to communicate a status.

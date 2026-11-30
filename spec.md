@@ -1,10 +1,24 @@
 ## Purpose
-A desktop app for residential construction estimators that takes in a set of plans and uses a local AI to read the plans and output the estimated quantities of structural materials needed for the home.
+The MVP is a single-user desktop application for residential construction estimators. It uses on-device vision AI to extract measurements and material callouts from home plans, then uses deterministic calculations to produce structural material quantity estimates for estimator review. It does not replace structural design, code review, or professional judgment, and it does not estimate material costs.
 
 ## Inputs
-The user inputs a file with all of the plans for the home. They also input any further clarifications the AI needs to output the quantities needed.
+- A plan set for one home, supplied as a multi-page PDF or as one or more PNG/JPEG images.
+- Clarifications and corrected measurements entered by the estimator during review.
+- Estimator-confirmed waste factors for applicable material groups or assemblies.
+- Plan dimensions may be provided in US customary or metric units. The application normalizes values for calculation and labels all displayed quantities with their units.
+
+The application preserves PDF page order. Estimators can arrange uploaded images into plan order before processing.
 
 ## Calculations
+
+### Calculation and review rules
+
+- The on-device AI extracts candidate values; the deterministic calculation engine computes quantities from values that the estimator has confirmed.
+- Do not invent missing dimensions or silently treat uncertain values as confirmed. Mark affected items as incomplete and request clarification.
+- Show the source page, extracted or edited value, unit, and confidence/evidence note for each measurement used in an estimate.
+- Keep full precision during calculations. Display lengths, areas, volumes, and board feet to two decimal places. Round orderable piece counts and sheet counts up to whole items after applying waste.
+- Waste factors are explicit estimator inputs. Show the selected factor and apply it once to the relevant base quantity; do not silently select a factor. Existing guidance ranges may be shown as reference.
+- All quantities in the estimate, review screen, and exports include a unit label.
 
 ### Concrete quantities
 
@@ -272,30 +286,51 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
 
 
 ## Outputs
-The estimated quantities of the structural materials needed for the home
-
-Total square footage of the home
+- An itemized estimate grouped by concrete, wood framing, cold-formed steel framing, and sheathing/board materials.
+- Each line item shows the material or assembly, base quantity, waste factor when applicable, final quantity, unit, key dimensions/assumptions, source plan page, and review status.
+- Show incomplete items as needing estimator input; do not present an unconfirmed final quantity for them. The estimate cannot be finalized until all required inputs are resolved or explicitly excluded by the estimator.
+- Show the total home square footage when it can be derived from confirmed measurements.
+- Allow the estimator to review and edit measurements and assumptions, with quantities recalculated after edits.
+- Export the same finalized estimate as a PDF report and CSV file. The CSV contains one row per line item and includes the estimate group, item, base quantity, waste factor, final quantity, unit, source page, assumptions, and review status.
 
 ## Out of scope
 - Returning any materials that are not structural, such as electrical, plumbing, mechanical, drywall, etc.
 - Showing the user the set of plans after the user has uploaded them.
 - Estimating cost of materials
+- Structural design, code compliance checks, or approving a design.
+- Multi-user accounts, shared projects, team workflows, or cloud storage.
 
 ## Users 
  - This tool will be used by construction estimators who work at residential contracting companies.
  - They will know how homes are built. They will know the basics of estimating and how to estimate a home.
 
 ## Screens
-- The first screen that pulls up is the title screen. It says the name of the app and a box in the middle that says "upload your file." When the user clicks on this the file explorer for the user's computer will pull up. The user will then select the plans and it will go into the app.
-- Another screen will pull up that says the app is processing the plans and calculating the estimates.
-- The third screen will display the results. It will show the quantities for each material.
+- **Project and upload:** Create or open a local project, choose a PDF or image set, and add plan notes or clarifications.
+- **Processing:** Show progress while pages are prepared and analyzed. Allow cancellation and report unsupported or unreadable files clearly.
+- **Review:** Show extracted measurements, material callouts, source-page references, confidence/evidence notes, and clarification requests. Do not display the uploaded plan set in the application. Let the estimator edit values and rerun calculations.
+- **Estimate:** Show grouped itemized quantities, units, assumptions, incomplete items, and export actions for PDF and CSV. Let the estimator finalize only when required inputs are resolved.
 
 ## Platform and Structure
 This will be a single-user desktop application. It will run on the estimator's computer and will not include shared projects, team workflows, or user accounts.
 
 - **Application language and interface:** Python will provide the application logic, and PySide6 will provide the desktop user interface.
-- **Plan files and project data:** The application will accept plan files from the user's computer. SQLite will store local project information, estimator clarifications, extracted measurements, and final quantity estimates.
-- **Estimating engine:** Python code will perform the quantity calculations from the formulas and rounding rules in this specification. It will keep the calculation results separate from AI interpretation so the results can be checked and repeated.
-- **AI-assisted plan review:** The application will convert relevant plan pages into images or otherwise provide them to a vision-capable AI service. The AI will return structured measurements, material details, and confidence notes for the application to review.
-- **Estimator review:** Before an estimate is finalized, the estimator can review and edit AI-extracted measurements, assumptions, and material quantities. The application will show the inputs used in every calculation.
-- **Local-first operation:** Project records and uploaded plan files will remain on the estimator's computer. An internet connection will only be required when an external AI service is used.
+- **Plan files and project data:** Accept multi-page PDF plans and PNG/JPEG images. Store project data, estimator clarifications, extracted measurements, estimates, and export metadata in a local SQLite database. Store imported plans and generated exports on the estimator's computer.
+- **Estimating engine:** Python performs calculations from the formulas and rounding rules in this specification. Keep calculation inputs and results separate from AI interpretation so estimates can be checked and repeated.
+- **On-device AI:** Prepare plan pages locally and pass them only to a vision-capable model running on the estimator's computer. The model returns structured measurements, material details, source-page references, and confidence/evidence notes. Do not send plan content, extracted values, or project data to an external service.
+- **Estimator review:** Estimators can review and edit AI-extracted measurements and assumptions. Show the inputs used in every calculation. Missing or uncertain required values trigger clarification and prevent finalization until resolved.
+- **Local-first operation:** Core import, review, calculation, storage, and export functions work without an internet connection when the local model is available. If the model is unavailable, explain the issue and allow manual measurement entry and deterministic calculation.
+- **Project lifecycle:** Persist projects and estimates locally between sessions. Provide an explicit project deletion action that removes its database records, imported plan files, and generated exports after confirmation.
+- **Failures:** Report unsupported or corrupt files, unreadable pages, unavailable local AI, and local storage/export failures in the interface. Preserve the project and any confirmed inputs when processing fails; do not report a failed operation as successful.
+
+## Acceptance criteria
+
+1. A 20 ft × 30 ft slab that is 4 in thick calculates to 200 ft³ and 7.41 yd³.
+2. A 30 ft wall with studs at 16 in on center calculates to 24 studs and 90 linear ft of plates.
+3. A 30 ft × 40 ft house with 9 ft walls, 4 × 8 ft sheets, and 10% waste calculates to 44 wall sheets.
+4. A 30 ft × 40 ft footprint with 2 ft overhangs on all sides, a 6/12 roof pitch, 4 × 8 ft sheets, and 10% waste calculates to 58 roof sheets.
+5. The estimator can import a multi-page PDF and PNG/JPEG plan images; unsupported or corrupt inputs produce a clear error without losing the project.
+6. When a required measurement is missing or uncertain, the application asks for estimator clarification, does not invent a value, and prevents finalization until resolved or excluded.
+7. Editing a confirmed measurement recalculates affected quantities and displays the inputs and formula used.
+8. PDF and CSV exports match the finalized estimate shown in the application, including units, waste factors, assumptions, and review status.
+9. With the local model available, plan processing and estimating work without network access; no plan or project data is transmitted externally.
+10. Closing and reopening the application preserves local projects. Deleting a project removes its local project data and associated files after confirmation.

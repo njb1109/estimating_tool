@@ -60,3 +60,14 @@
 
 **Summary of response:** Reviewed the current specification without writing application code. Identified unresolved build decisions, including conflicting local-versus-external AI requirements, and asked for clarification before finalizing them.
 **Files changed:** prompt-logs/Lutin1245.md
+
+## 2026-11-30 14:32
+**Prompt:**
+> ai_runtime=local_only
+> plan_files=pdf_images
+> mvp_materials=all_current
+> uncertain_inputs=ask_before_finalize
+> result_export=pdf_csv
+
+**Summary of response:** Incorporated the selected local-only AI, PDF/image inputs, current material scope, clarification workflow, and PDF/CSV exports into the specification. Added build workflow, data handling, failure behavior, and acceptance criteria without writing application code.
+**Files changed:** spec.md, prompt-logs/Lutin1245.md

@@ -127,3 +127,10 @@
 
 **Summary of response:** Documented a concise estimate summary above the detailed grouped material tables; no code was generated.
 **Files changed:** spec.md, prompt-logs/Lutin1245.md
+
+## 2026-11-30 14:48
+**Prompt:**
+> icon_style=labels_only
+
+**Summary of response:** Specified text-labeled navigation and primary actions without decorative or icon-only controls; no code was generated.
+**Files changed:** spec.md, prompt-logs/Lutin1245.md

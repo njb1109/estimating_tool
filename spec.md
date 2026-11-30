@@ -378,3 +378,8 @@ This will be a single-user desktop application. It will run on the estimator's c
 - Organize line items in grouped tables for concrete, wood framing, cold-formed steel, and sheathing/board materials.
 - Keep assumptions and calculation details available from the related line item without displaying uploaded plan pages.
 - Make incomplete and clarification-needed items easy to distinguish from confirmed quantities.
+
+### Icons and controls
+
+- Use text labels alone for navigation and primary actions; do not use decorative or icon-only controls.
+- Keep button labels specific and action-oriented so estimators can tell what will happen before selecting them.

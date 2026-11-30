@@ -289,3 +289,11 @@ Total square footage of the home
 - The third screen will display the results. It will show the quantities for each material.
 
 ## Platform and Structure
+This will be a single-user desktop application. It will run on the estimator's computer and will not include shared projects, team workflows, or user accounts.
+
+- **Application language and interface:** Python will provide the application logic, and PySide6 will provide the desktop user interface.
+- **Plan files and project data:** The application will accept plan files from the user's computer. SQLite will store local project information, estimator clarifications, extracted measurements, and final quantity estimates.
+- **Estimating engine:** Python code will perform the quantity calculations from the formulas and rounding rules in this specification. It will keep the calculation results separate from AI interpretation so the results can be checked and repeated.
+- **AI-assisted plan review:** The application will convert relevant plan pages into images or otherwise provide them to a vision-capable AI service. The AI will return structured measurements, material details, and confidence notes for the application to review.
+- **Estimator review:** Before an estimate is finalized, the estimator can review and edit AI-extracted measurements, assumptions, and material quantities. The application will show the inputs used in every calculation.
+- **Local-first operation:** Project records and uploaded plan files will remain on the estimator's computer. An internet connection will only be required when an external AI service is used.

@@ -359,3 +359,9 @@ This will be a single-user desktop application. It will run on the estimator's c
 - Use a platform-native sans-serif typeface for interface text.
 - Establish a clear hierarchy for screen titles, section headings, labels, and supporting text.
 - Keep quantity values and their unit labels easy to scan; avoid condensed or decorative typefaces.
+
+### Layout and information density
+
+- Use balanced density: fit useful estimate rows on screen while keeping controls and sections comfortably spaced.
+- Align numeric values consistently and keep each value close to its unit label.
+- Group related measurements, assumptions, and quantities; avoid crowding the estimate with decorative elements.

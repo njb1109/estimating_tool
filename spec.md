@@ -371,3 +371,10 @@ This will be a single-user desktop application. It will run on the estimator's c
 - Use a persistent left sidebar to move between project, upload, review, and estimate views.
 - Clearly mark the current view and indicate incomplete or attention-needed sections without relying on color alone.
 - Preserve draft work when moving between views, and warn before discarding unsaved edits.
+
+### Estimate screen composition
+
+- Place a concise estimate summary above the detailed results.
+- Organize line items in grouped tables for concrete, wood framing, cold-formed steel, and sheathing/board materials.
+- Keep assumptions and calculation details available from the related line item without displaying uploaded plan pages.
+- Make incomplete and clarification-needed items easy to distinguish from confirmed quantities.

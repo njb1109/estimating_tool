@@ -120,3 +120,10 @@
 
 **Summary of response:** Documented persistent left-sidebar navigation, view status indicators, and draft-preservation expectations; no code was generated.
 **Files changed:** spec.md, prompt-logs/Lutin1245.md
+
+## 2026-11-30 14:47
+**Prompt:**
+> estimate_layout=hybrid
+
+**Summary of response:** Documented a concise estimate summary above the detailed grouped material tables; no code was generated.
+**Files changed:** spec.md, prompt-logs/Lutin1245.md

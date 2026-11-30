@@ -42,3 +42,12 @@
 
 **Summary of response:** Reviewed the specification and identified ambiguities and risks in the calculation rules, AI/local-model architecture, review workflow, file lifecycle, exports, and acceptance criteria. Suggested concrete improvements without changing application code.
 **Files changed:** prompt-logs/rykalama.md
+
+## 2026-11-30 15:29 (local time)
+**Prompt:**
+> Okay we are gonna go through the suggestions, and lets add them to the spec and create a section at the end called "Design Review." Design Review lists the suggestions and what was added to the spec. - Include explicit language for the implentation rules. - Round up when there is a fraction. Having extra is okay. - Yes ask, the estimator about that opening framing. Let there be an input for that. - My group is still deciding on the stair calculation problem. We will address it later. - Any suggestons for the AI architecture? - Lets go with the external viewer. - Lets just do the Imperial system. Lets the make the precision be up to two decimal points. - Let's do a 3% waste factor for concrete. For all wood framing related things lets do 5%. Apply it after rounding. - I will add the estimate data model later after we create the initial project. - Later on we might add a feature where the results and calculations can be saved to a file. This is a short project. - We will update the export parity after we see what the file looks like when the app is ready. - We will ignore the other considerations for now since this is just a short term project being done in a week. We want to focus on other concerns first. Okay with these suggestions, lets update the spec and add the design and review section.
+>
+> @c:\Users\rykal\OneDrive - Brigham Young University\Desktop\CCE 270\cce270\estimating_tool\spec.md
+
+**Summary of response:** Updated the specification with explicit implementation and rounding rules, fixed MVP waste factors, estimator-entered opening framing, Imperial-only inputs, an external plan viewer, and a local AI adapter architecture. Added the Design Review section and documented deferred decisions, then updated affected acceptance examples.
+**Files changed:** spec.md, prompt-logs/rykalama.md

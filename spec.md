@@ -5,7 +5,7 @@ The MVP is a single-user desktop application for residential construction estima
 - A plan set for one home, supplied as a multi-page PDF or as one or more PNG/JPEG images.
 - Clarifications and corrected measurements entered by the estimator during review.
 - Estimator-confirmed waste factors for applicable material groups or assemblies.
-- Plan dimensions may be provided in US customary or metric units. The application normalizes values for calculation and labels all displayed quantities with their units.
+- Plan dimensions must be entered or confirmed in US customary units for the MVP. The application labels all displayed quantities with their units.
 
 The application preserves PDF page order. Estimators can arrange uploaded images into plan order before processing.
 
@@ -16,9 +16,20 @@ The application preserves PDF page order. Estimators can arrange uploaded images
 - The on-device AI extracts candidate values; the deterministic calculation engine computes quantities from values that the estimator has confirmed.
 - Do not invent missing dimensions or silently treat uncertain values as confirmed. Mark affected items as incomplete and request clarification.
 - Show the source page, extracted or edited value, unit, and confidence/evidence note for each measurement used in an estimate.
-- Keep full precision during calculations. Display lengths, areas, volumes, and board feet to two decimal places. Round orderable piece counts and sheet counts up to whole items after applying waste.
-- Waste factors are explicit estimator inputs. Show the selected factor and apply it once to the relevant base quantity; do not silently select a factor. Existing guidance ranges may be shown as reference.
+- Use US customary units only for the MVP. Accept and display feet, inches, square feet, cubic feet, cubic yards, pounds, board feet, linear feet, pieces, and sheets as applicable. Do not accept metric inputs in the MVP.
+- Keep full precision during calculations. Display lengths, areas, volumes, and board feet to a maximum of two decimal places, removing unnecessary trailing zeroes. Every displayed quantity must include its unit.
+- For countable order quantities such as pieces and sheets, calculate the base quantity, round it up to the next whole item when it has a fraction, apply the applicable waste factor, and round the final quantity up to the next whole item. Extra material is acceptable; rounding down is not.
+- For continuous quantities such as concrete volume, linear feet, and board feet, retain full precision, apply waste, and display the result to a maximum of two decimal places. Do not round a continuous quantity to a whole item unless the line item is explicitly ordered as whole items.
+- MVP waste factors are fixed and visible: concrete uses 3% waste; wood framing and wood sheathing/board materials use 5% waste. Apply waste once, after the applicable base quantity has been rounded under the rules above. The user interface must show the factor and the calculation order.
 - All quantities in the estimate, review screen, and exports include a unit label.
+
+#### Implementation rules
+
+- Every calculation must receive confirmed, unit-normalized inputs and return a base quantity, the waste factor, the final quantity, the unit, and the formula used.
+- Missing, conflicting, or uncertain required inputs produce an incomplete line item. The calculation engine must not substitute a default or inferred value.
+- Any formula that produces a fractional count of pieces or sheets must use a ceiling operation before waste. The final post-waste count must also use a ceiling operation.
+- The estimator must be able to see and edit the inputs used by a line item. Editing a confirmed input invalidates the affected result until the calculation is rerun.
+- The calculation engine must distinguish base quantities from final order quantities so the review screen can show both.
 
 ### Concrete quantities
 
@@ -89,8 +100,9 @@ Studs = (30 × 0.75) + 1 = 23.5, rounded up to 24 studs. Plates = 3 × 30 = 90 l
 
 **Openings**
 
-- Per opening: 2 king studs + 2 jack/trimmer studs + header + sill for windows + cripple studs above/below.
-- Header size depends on span and load; check the plans or code. A typical header may use 2 pieces of 2 × 8, 2 × 10, or 2 × 12, plus a 1/2 in plywood spacer for 2 × 4 walls.
+- For each opening, ask the estimator to enter or confirm the opening type, width, height, number of king studs, number of jack/trimmer studs per side, header material and size, sill requirement, and cripple-stud requirements above and below.
+- Do not infer opening framing from a generic rule. Do not calculate an opening-framing quantity until the required opening-framing inputs are confirmed.
+- Header size depends on span and load; the estimator must enter the size from the plans or other approved project information. The application does not design or approve headers.
 - Subtract the studs that would have been used in the opening width, then add the opening framing.
 
 #### Floors and roofs
@@ -121,7 +133,7 @@ Add the overhang to the rafter length. For trusses, count one per spacing interv
 - Sheets = area in ft² ÷ 32 (a 4 × 8 sheet covers 32 ft²).
 - Walls: sheets = (wall length × height) ÷ 32, minus large openings.
 - Floors and roofs: use surface area; for roofs, multiply plan area by the pitch factor above.
-- Waste: simple rectangular framing, 5% to 10%; complex layouts, lots of cuts, or hip roofs, 10% to 15%.
+- Waste: use the fixed 5% MVP factor for wood framing and wood sheathing/board materials, including complex layouts. The estimator may record a project note explaining unusual conditions, but the MVP does not calculate a variable waste range.
 - Round up to whole pieces and standard lengths: 8 ft, 10 ft, 12 ft, 14 ft, or 16 ft.
 
 **Fasteners and hardware (rough guides)**
@@ -271,12 +283,10 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
 
 #### Waste factors and other checks
 
-| Application | Waste |
+| Application | MVP waste |
 | --- | --- |
-| Simple rectangular walls or floors | 5% to 8% |
-| Typical houses with some cuts | 10% |
-| Roofs with hips, valleys, and dormers | 12% to 15% |
-| Diagonal installation | Add about 5% more |
+| Wood walls, floors, and roofs | 5% |
+| Wood board materials and subfloor | 5% |
 
 - Orientation: walls sheathed with the 8 ft side vertical need fewer cuts on 8 ft walls. If walls are 9 ft or 10 ft, a longer sheet (4 × 9 ft or 4 × 10 ft) cuts waste.
 - Thickness by use: 7/16 in or 1/2 in for walls and roofs (rafters at 16 in or 24 in on center), 3/4 in for subfloor. Check structural plans and span ratings.
@@ -295,7 +305,7 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
 
 ## Out of scope
 - Returning any materials that are not structural, such as electrical, plumbing, mechanical, drywall, etc.
-- Showing the user the set of plans after the user has uploaded them.
+- Embedding the uploaded plan set inside the application. The application may open the source PDF or image in the operating system's external viewer at the referenced page when the estimator needs to verify a measurement.
 - Estimating cost of materials
 - Structural design, code compliance checks, or approving a design.
 - Multi-user accounts, shared projects, team workflows, or cloud storage.
@@ -307,7 +317,7 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
 ## Screens
 - **Project and upload:** Create or open a local project, choose a PDF or image set, and add plan notes or clarifications.
 - **Processing:** Show progress while pages are prepared and analyzed. Allow cancellation and report unsupported or unreadable files clearly.
-- **Review:** Show extracted measurements, material callouts, source-page references, confidence/evidence notes, and clarification requests. Do not display the uploaded plan set in the application. Let the estimator edit values and rerun calculations.
+- **Review:** Show extracted measurements, material callouts, source-page references, confidence/evidence notes, and clarification requests. Do not embed the uploaded plan set in the application. Provide an action to open the source PDF or image in the operating system's external viewer, with the relevant page reference when supported. Let the estimator edit values and rerun calculations.
 - **Estimate:** Show grouped itemized quantities, units, assumptions, incomplete items, and export actions for PDF and CSV. Let the estimator finalize only when required inputs are resolved.
 
 ## Platform and Structure
@@ -317,6 +327,7 @@ This will be a single-user desktop application. It will run on the estimator's c
 - **Plan files and project data:** Accept multi-page PDF plans and PNG/JPEG images. Store project data, estimator clarifications, extracted measurements, estimates, and export metadata in a local SQLite database. Store imported plans and generated exports on the estimator's computer.
 - **Estimating engine:** Python performs calculations from the formulas and rounding rules in this specification. Keep calculation inputs and results separate from AI interpretation so estimates can be checked and repeated.
 - **On-device AI:** Prepare plan pages locally and pass them only to a vision-capable model running on the estimator's computer. The model returns structured measurements, material details, source-page references, and confidence/evidence notes. Do not send plan content, extracted values, or project data to an external service.
+- **Initial AI architecture:** Keep the AI behind a small local model adapter so the rest of the application does not depend on one model vendor or runtime. The adapter receives a prepared page image and returns schema-validated candidate observations only: observation type, value, US customary unit, source page, optional source-region coordinates, confidence, evidence note, and model version. A preprocessing step handles PDF rendering and image normalization. A validation step rejects malformed or unsupported observations before they reach review. The review layer stores candidates separately from estimator-confirmed inputs, and the deterministic estimating engine consumes confirmed inputs only. The adapter must run with network access disabled, report unavailable-model and timeout errors clearly, and support manual entry when no local model is available.
 - **Estimator review:** Estimators can review and edit AI-extracted measurements and assumptions. Show the inputs used in every calculation. Missing or uncertain required values trigger clarification and prevent finalization until resolved.
 - **Local-first operation:** Core import, review, calculation, storage, and export functions work without an internet connection when the local model is available. If the model is unavailable, explain the issue and allow manual measurement entry and deterministic calculation.
 - **Project lifecycle:** Persist projects and estimates locally between sessions. Provide an explicit project deletion action that removes its database records, imported plan files, and generated exports after confirmation.
@@ -324,10 +335,10 @@ This will be a single-user desktop application. It will run on the estimator's c
 
 ## Acceptance criteria
 
-1. A 20 ft × 30 ft slab that is 4 in thick calculates to 200 ft³ and 7.41 yd³.
+1. A 20 ft × 30 ft slab that is 4 in thick calculates to a base quantity of 200 ft³ and 7.41 yd³. With the 3% concrete waste factor, the final quantity displays as 206 ft³ and 7.63 yd³.
 2. A 30 ft wall with studs at 16 in on center calculates to 24 studs and 90 linear ft of plates.
-3. A 30 ft × 40 ft house with 9 ft walls, 4 × 8 ft sheets, and 10% waste calculates to 44 wall sheets.
-4. A 30 ft × 40 ft footprint with 2 ft overhangs on all sides, a 6/12 roof pitch, 4 × 8 ft sheets, and 10% waste calculates to 58 roof sheets.
+3. A 30 ft × 40 ft house with 9 ft walls and 4 × 8 ft sheets calculates to a base quantity of 40 sheets. With the 5% wood sheathing waste factor, it calculates to 42 final wall sheets.
+4. A 30 ft × 40 ft footprint with 2 ft overhangs on all sides, a 6/12 roof pitch, and 4 × 8 ft sheets calculates to a base quantity of 53 sheets after rounding up. With the 5% wood sheathing waste factor, it calculates to 56 final roof sheets.
 5. The estimator can import a multi-page PDF and PNG/JPEG plan images; unsupported or corrupt inputs produce a clear error without losing the project.
 6. When a required measurement is missing or uncertain, the application asks for estimator clarification, does not invent a value, and prevents finalization until resolved or excluded.
 7. Editing a confirmed measurement recalculates affected quantities and displays the inputs and formula used.
@@ -395,3 +406,23 @@ This will be a single-user desktop application. It will run on the estimator's c
 - Use flat neutral surfaces with subtle dividers to separate sections and table groups.
 - Avoid raised cards, heavy shadows, and decorative panel treatments.
 - Keep the estimate summary visually distinct through typography and spacing rather than elevation.
+
+## Design Review
+
+This section records the design review decisions made for the short-term MVP and identifies which recommendations were added to this specification.
+
+| Design review suggestion | Decision and specification update |
+| --- | --- |
+| Make implementation rules explicit. | Added an **Implementation rules** subsection under calculation and review rules. It requires confirmed inputs, separates AI candidates from confirmed values, records formulas and units, and prevents incomplete calculations from being finalized. |
+| Round up fractional quantities. | Added explicit ceiling rules for countable order quantities. Base piece and sheet counts round up before waste, and final post-waste counts round up again. Continuous quantities retain precision and display to a maximum of two decimal places. |
+| Ask the estimator about opening framing. | Added required estimator inputs for opening type, dimensions, king studs, jack/trimmer studs, header, sill, and cripple studs. The application must not infer opening framing or design headers. |
+| Resolve the stair calculation method. | Deferred. The existing approximate stair formula remains in the specification for discussion, but the group will select and define the final method later. Stair calculations should remain reviewable and should not be treated as a finalized design decision yet. |
+| Define a practical AI architecture. | Added an initial local AI architecture using a model adapter, page preprocessing, schema validation, candidate observations, confidence/evidence fields, model version, network-disabled execution, timeout handling, and manual-entry fallback. |
+| Let the estimator verify plans externally. | Replaced the embedded-plan restriction with an external-viewer workflow. The application does not display plans internally but can open the source PDF or image in the operating system viewer using the source-page reference when supported. |
+| Use only the Imperial system. | Updated inputs and calculation rules to require US customary units for the MVP and removed metric input support from the initial scope. |
+| Limit displayed precision. | Added a maximum of two decimal places for lengths, areas, volumes, and board feet, with units shown on every displayed quantity. |
+| Use fixed MVP waste factors. | Set concrete waste to 3% and wood framing plus wood sheathing/board material waste to 5%. Waste is visible and applied once after the applicable base quantity is rounded. Updated the numeric acceptance examples accordingly. |
+| Add the full estimate data model now. | Deferred. The initial project will establish the working application before the group formalizes the complete estimate data model. |
+| Save results and calculations to a file. | Deferred as a possible later feature. The MVP still supports the currently specified PDF and CSV export behavior, but a richer calculation-file format is not part of this review update. |
+| Complete export-parity rules now. | Deferred until the application produces an initial export that the group can inspect. Existing requirements for matching finalized estimates remain in place. |
+| Address additional hardening and long-term concerns. | Deferred for this one-week project. The team will focus first on import, review, deterministic calculations, external plan verification, and estimate presentation. |

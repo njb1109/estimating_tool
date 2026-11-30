@@ -277,7 +277,9 @@ The estimated quantities of the structural materials needed for the home
 Total square footage of the home
 
 ## Out of scope
-
+- Returning any materials that are not structural, such as electrical, plumbing, mechanical, drywall, etc.
+- Showing the user the set of plans after the user has uploaded them.
+- Estimating cost of materials
 
 ## Users 
  - This tool will be used by construction estimators who work at residential contracting companies.

@@ -484,3 +484,11 @@ This section records the design review decisions made for the short-term MVP and
 | Save results and calculations to a file. | Deferred as a possible later feature. The MVP still supports the currently specified PDF and CSV export behavior, but a richer calculation-file format is not part of this review update. |
 | Complete export-parity rules now. | Deferred until the application produces an initial export that the group can inspect. Existing requirements for matching finalized estimates remain in place. |
 | Address additional hardening and long-term concerns. | Deferred for this one-week project. The team will focus first on import, review, deterministic calculations, external plan verification, and estimate presentation. |
+
+## Team workflow
+
+Thane - 
+
+Nathan -
+
+Ryan -

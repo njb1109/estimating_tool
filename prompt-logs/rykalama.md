@@ -7,6 +7,15 @@
 **Summary of response:** Logged the request, committed the existing changes, and pulled the latest remote updates.
 **Files changed:** prompt-logs/rykalama.md
 
+## 2026-11-30 20:21 (local time)
+**Prompt:**
+> Can I add a link to a desmos file from a web browser as the source for validation case?
+>
+> @c:\Users\rykal\OneDrive - Brigham Young University\Desktop\CCE 270\cce270\estimating_tool\spec.md
+
+**Summary of response:** Confirmed that a Desmos link can be included as supporting validation evidence, with reproducibility safeguards such as exact inputs, expected outputs, a stable share link, and a static export or screenshot.
+**Files changed:** prompt-logs/rykalama.md
+
 ## 2026-11-30 14:28 (local time)
 **Prompt:**
 > Awesome, let's roll with this plan. Can you update the platform and structure section in the spec.md with what we talked about?

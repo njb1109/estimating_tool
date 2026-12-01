@@ -362,6 +362,7 @@ The following deterministic cases use confirmed US customary inputs. Expected di
 **Case B — wood wall framing**
 
 - Inputs: wall length = 30 ft; stud spacing = 16 in on center; wood waste = 5%.
+- In this case, “plates” means the horizontal wall members: one bottom plate plus two top plates. The quantity includes all three plate runs along the 30 ft wall; it does not include studs, headers, or opening framing.
 - Expected base: 24 pieces of studs and 90 linear ft of plates.
 - Expected final order quantities: 26 pieces of studs and 94.50 linear ft of plates.
 - Expected formula trace: `ceil((30 ft × 12 in/ft ÷ 16 in) + 1)` for studs and `3 × 30 ft` for plates; apply 5% waste once after the base quantity calculation.

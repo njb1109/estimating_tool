@@ -117,3 +117,12 @@
 
 **Summary of response:** Read the specification after pulling the latest branch and added a documentation-only Validation plan with four exact calculation cases, property checks, and edge/failure cases. No application code was changed.
 **Files changed:** spec.md; prompt-logs/rykalama.md
+
+## 2026-11-30 19:58 (local time)
+**Prompt:**
+> The validations are double checked and everything looks good. Except could you specify what the plates are in wood wall framing (case B)
+>
+> @c:\Users\rykal\OneDrive - Brigham Young University\Desktop\CCE 270\cce270\estimating_tool\spec.md
+
+**Summary of response:** Clarified in Validation plan Case B that plates are one bottom plate plus two top plates along the wall, excluding studs and opening framing. Rechecked the documented calculations and pushed the documentation update.
+**Files changed:** spec.md; prompt-logs/rykalama.md

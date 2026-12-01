@@ -354,31 +354,35 @@ The following deterministic cases use confirmed US customary inputs. Expected di
 
 **Case A — concrete slab with waste**
 
+- Source: https://www.desmos.com/calculator/9rijy4zzw3
 - Inputs: length = 20 ft; width = 30 ft; thickness = 4 in; concrete waste = 3%.
-- Expected base: 200 ft³ and 7.41 yd³.
-- Expected final: 206 ft³ and 7.63 yd³.
+- Expected base output: 200 ft³ and 7.41 yd³.
+- Expected final output: 206 ft³ and 7.63 yd³.
 - Expected formula trace: `(20 ft × 30 ft × (4 in ÷ 12 in/ft))`, then divide by 27 ft³/yd³, then multiply by 1.03.
 
 **Case B — wood wall framing**
 
+- Source: https://www.desmos.com/calculator/328vwugsi8
 - Inputs: wall length = 30 ft; stud spacing = 16 in on center; wood waste = 5%.
 - In this case, “plates” means the horizontal wall members: one bottom plate plus two top plates. The quantity includes all three plate runs along the 30 ft wall; it does not include studs, headers, or opening framing.
-- Expected base: 24 pieces of studs and 90 linear ft of plates.
-- Expected final order quantities: 26 pieces of studs and 94.50 linear ft of plates.
+- Expected base output: 24 pieces of studs and 90 linear ft of plates.
+- Expected final order quantities (output): 26 pieces of studs and 94.50 linear ft of plates.
 - Expected formula trace: `ceil((30 ft × 12 in/ft ÷ 16 in) + 1)` for studs and `3 × 30 ft` for plates; apply 5% waste once after the base quantity calculation.
 
 **Case C — wall sheathing**
 
+- Source: https://www.desmos.com/calculator/ipbkhloxub
 - Inputs: rectangular footprint = 30 ft × 40 ft; wall height = 9 ft; sheet size = 4 ft × 8 ft; wood sheathing waste = 5%; no large openings.
-- Expected base: 40 sheets.
-- Expected final: 42 sheets.
+- Expected base output: 40 sheets.
+- Expected final output: 42 sheets.
 - Expected formula trace: perimeter = `2 × (30 ft + 40 ft)` = 140 linear ft; area = `140 linear ft × 9 ft` = 1,260 ft²; base sheets = `ceil(1,260 ft² ÷ 32 ft²/sheet)`; final sheets = `ceil(40 sheets × 1.05)`.
 
 **Case D — pitched roof sheathing**
 
+- Source: https://www.desmos.com/calculator/fztnytolhw
 - Inputs: footprint = 30 ft × 40 ft; overhang = 2 ft on each side; roof pitch = 6/12; pitch multiplier = 1.118; sheet size = 4 ft × 8 ft; wood sheathing waste = 5%.
-- Expected base: 53 sheets.
-- Expected final: 56 sheets.
+- Expected base output: 53 sheets.
+- Expected final output: 56 sheets.
 - Expected formula trace: plan dimensions = 34 ft × 44 ft; plan area = 1,496 ft²; surface area = `1,496 ft² × 1.118` = 1,672.53 ft²; base sheets = `ceil(1,672.53 ft² ÷ 32 ft²/sheet)`; final sheets = `ceil(53 sheets × 1.05)`.
 
 ### Property checks

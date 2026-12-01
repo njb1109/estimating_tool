@@ -346,6 +346,59 @@ This will be a single-user desktop application. It will run on the estimator's c
 9. With the local model available, plan processing and estimating work without network access; no plan or project data is transmitted externally.
 10. Closing and reopening the application preserves local projects. Deleting a project removes its local project data and associated files after confirmation.
 
+## Validation plan
+
+The following deterministic cases use confirmed US customary inputs. Expected displayed values follow the specification's rounding and unit-label rules.
+
+### Exact calculation cases
+
+**Case A — concrete slab with waste**
+
+- Inputs: length = 20 ft; width = 30 ft; thickness = 4 in; concrete waste = 3%.
+- Expected base: 200 ft³ and 7.41 yd³.
+- Expected final: 206 ft³ and 7.63 yd³.
+- Expected formula trace: `(20 ft × 30 ft × (4 in ÷ 12 in/ft))`, then divide by 27 ft³/yd³, then multiply by 1.03.
+
+**Case B — wood wall framing**
+
+- Inputs: wall length = 30 ft; stud spacing = 16 in on center; wood waste = 5%.
+- Expected base: 24 pieces of studs and 90 linear ft of plates.
+- Expected final order quantities: 26 pieces of studs and 94.50 linear ft of plates.
+- Expected formula trace: `ceil((30 ft × 12 in/ft ÷ 16 in) + 1)` for studs and `3 × 30 ft` for plates; apply 5% waste once after the base quantity calculation.
+
+**Case C — wall sheathing**
+
+- Inputs: rectangular footprint = 30 ft × 40 ft; wall height = 9 ft; sheet size = 4 ft × 8 ft; wood sheathing waste = 5%; no large openings.
+- Expected base: 40 sheets.
+- Expected final: 42 sheets.
+- Expected formula trace: perimeter = `2 × (30 ft + 40 ft)` = 140 linear ft; area = `140 linear ft × 9 ft` = 1,260 ft²; base sheets = `ceil(1,260 ft² ÷ 32 ft²/sheet)`; final sheets = `ceil(40 sheets × 1.05)`.
+
+**Case D — pitched roof sheathing**
+
+- Inputs: footprint = 30 ft × 40 ft; overhang = 2 ft on each side; roof pitch = 6/12; pitch multiplier = 1.118; sheet size = 4 ft × 8 ft; wood sheathing waste = 5%.
+- Expected base: 53 sheets.
+- Expected final: 56 sheets.
+- Expected formula trace: plan dimensions = 34 ft × 44 ft; plan area = 1,496 ft²; surface area = `1,496 ft² × 1.118` = 1,672.53 ft²; base sheets = `ceil(1,672.53 ft² ÷ 32 ft²/sheet)`; final sheets = `ceil(53 sheets × 1.05)`.
+
+### Property checks
+
+- Every completed calculation returns a base quantity, waste factor, final quantity, unit, and formula, and every displayed quantity includes its unit label.
+- Increasing a confirmed positive dimension or waste factor never decreases the corresponding nonnegative final quantity.
+- Countable quantities are whole items: the base count is rounded up before waste, and the final count is rounded up again after waste. Continuous quantities retain precision and display no more than two decimal places.
+- Waste is applied exactly once and is visible in the calculation trace. A zero-percent waste factor leaves the base quantity unchanged.
+- Repeating a calculation with the same confirmed, normalized inputs produces the same result, regardless of whether the inputs came from manual entry or an AI candidate that was later confirmed.
+- Editing a confirmed input invalidates the prior result until recalculation; the refreshed result uses the edited input and formula.
+
+### Edge and failure cases
+
+- Reject zero or negative dimensions, spacing, sheet dimensions, and waste factors below zero; report the invalid field with its unit.
+- Reject metric inputs in the MVP, including values labeled in meters, centimeters, square meters, or cubic meters, and request a US customary value.
+- If a required input is missing, conflicting, or uncertain, return an incomplete line item with no final quantity and request estimator clarification.
+- If an opening area is greater than the containing wall or roof area, reject the calculation as inconsistent rather than returning a negative quantity.
+- If a count divides evenly into whole pieces or sheets, do not add an unnecessary pre-waste piece; still apply the configured waste rule and final ceiling operation.
+- For an unsupported or corrupt PDF, PNG, or JPEG, show a clear import error, preserve the project and confirmed inputs, and do not create a successful estimate.
+- With the local model unavailable or network access disabled, allow manual confirmed inputs and deterministic calculation; do not transmit plan or project data externally.
+
 ## Look and Feel
 
 ### Visual direction

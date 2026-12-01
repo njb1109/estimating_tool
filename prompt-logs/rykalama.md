@@ -51,3 +51,69 @@
 
 **Summary of response:** Updated the specification with explicit implementation and rounding rules, fixed MVP waste factors, estimator-entered opening framing, Imperial-only inputs, an external plan viewer, and a local AI adapter architecture. Added the Design Review section and documented deferred decisions, then updated affected acceptance examples.
 **Files changed:** spec.md, prompt-logs/rykalama.md
+
+## 2026-11-30 19:47 (local time)
+**Prompt:**
+> # AGENTS.md instructions for C:\Users\rykal\OneDrive - Brigham Young University\Desktop\CCE 270\cce270\estimating_tool
+>
+> <INSTRUCTIONS>
+> - Read spec.md before making any change.
+> - Pull before starting work, and push after every change that passes validation.
+> - Units are US customary; label every number shown to the user.
+> - Rerun the validation cases in spec.md after every change.
+> </INSTRUCTIONS>
+>
+> ## Prompt Logging (REQUIRED)
+>
+> This is a graded student project. Every student keeps an individual prompt log
+> so their work can be assessed separately. You MUST maintain it on every turn.
+>
+> ### Identify the student
+> 1. Run `git config user.name` and `git config user.email` to find out who you
+> are working for. If that is empty or ambiguous, ask the user for their
+> GitHub username before doing anything else.
+> 2. The student's log file is `prompt-logs/<github-username>.md`. Create the
+> file (and folder) if it doesn't exist.
+>
+> ### What to log
+> For EVERY user prompt, append one entry to that student's log file:
+>
+> ## <YYYY-MM-DD HH:MM> (local time)
+> **Prompt:**
+> > <the user's prompt, verbatim, unedited>
+>
+> **Summary of response:** <1-3 sentences on what you did or answered>
+> **Files changed:** <list of files created/modified/deleted, or "none">
+>
+> ### Rules
+> - Log the prompt verbatim. Do not paraphrase, shorten, or "clean up" what
+>   the user wrote.
+> - Append only. Never edit, reorder, or delete existing entries.
+> - Only write to the current student's log file. Never modify another
+>   student's log.
+> - Log every prompt, including questions, clarifications, and follow-ups, even
+>   if you made no code changes.
+> - Add the log entry in the same turn as the work, so it is included in the
+>   same commit as the changes it describes.
+> - If a prompt contains secrets (API keys, passwords, tokens), replace them
+>   with `[REDACTED]` and note that you did so.
+> - Do not skip logging because a task is small or you are asked to be quick.
+>   If the user asks you not to log a prompt, tell them that logging is
+>   required by the course.
+> </INSTRUCTIONS>
+>
+> Read spec.md. Don't write any code. Add a Validation plan section with at least three test cases (exact inputs and expected outputs), property checks, and edge cases.
+>
+> @c:\Users\rykal\OneDrive - Brigham Young University\Desktop\CCE 270\cce270\estimating_tool\spec.md
+
+**Summary of response:** Identified that the configured Git identity was ambiguous and asked for the GitHub username before proceeding.
+**Files changed:** none
+
+## 2026-11-30 19:47 (local time)
+**Prompt:**
+> rykalama
+>
+> @c:\Users\rykal\OneDrive - Brigham Young University\Desktop\CCE 270\cce270\estimating_tool\spec.md
+
+**Summary of response:** Read the specification after pulling the latest branch and added a documentation-only Validation plan with four exact calculation cases, property checks, and edge/failure cases. No application code was changed.
+**Files changed:** spec.md; prompt-logs/rykalama.md

@@ -350,6 +350,14 @@ This will be a single-user desktop application. It will run on the estimator's c
 
 The following deterministic cases use confirmed US customary inputs. Expected displayed values follow the specification's rounding and unit-label rules.
 
+For each validation case, record the inputs entered, the observed result, and the pass/fail decision. A case passes only when the observed result matches the expected result or behavior below, the calculation trace is available where required, every displayed quantity includes a unit label, and no unrelated project data changes.
+
+| Validation record | Required evidence |
+| --- | --- |
+| What to test | The exact inputs, user action, or failure condition that was exercised. |
+| What should happen | The expected quantity, status, error, or safeguard behavior from this plan. |
+| How we know it worked | The observed output, formula trace, preserved data, or blocked action that proves the expected behavior occurred. |
+
 ### Exact calculation cases
 
 **Case A — concrete slab with waste**

@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMainWindow,
@@ -185,7 +186,7 @@ class EstimatorMainWindow(QMainWindow):
         for row, data in enumerate(values):
             for column, text in enumerate(data):
                 table.setItem(row, column, QTableWidgetItem(text))
-        table.resizeColumnsToContents()
+        self.fit_table_headers(table)
         page.layout.addWidget(table)
 
         evidence = QFrame()
@@ -227,7 +228,7 @@ class EstimatorMainWindow(QMainWindow):
         for row, data in enumerate(rows):
             for column, text in enumerate(data):
                 table.setItem(row, column, QTableWidgetItem(text))
-        table.resizeColumnsToContents()
+        self.fit_table_headers(table)
         page.layout.addWidget(table)
 
         export_row = QHBoxLayout()
@@ -241,6 +242,17 @@ class EstimatorMainWindow(QMainWindow):
         export_row.addWidget(finalize)
         page.layout.addLayout(export_row)
         return page
+
+    def fit_table_headers(self, table: QTableWidget) -> None:
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeToContents)
+        header.setMinimumHeight(34)
+        table.resizeColumnsToContents()
+        metrics = header.fontMetrics()
+        for column in range(table.columnCount()):
+            label = table.horizontalHeaderItem(column).text()
+            header_width = metrics.horizontalAdvance(label) + 24
+            table.setColumnWidth(column, max(table.columnWidth(column), header_width))
 
     def toggle_theme(self) -> None:
         current = self.settings.value("theme", "light")

@@ -218,3 +218,10 @@
 
 **Summary of response:** Added the next AI foundation step: a strict, typed candidate-observation contract with US customary unit, source-page, evidence, confidence, model-version, and optional source-region validation. Candidates remain separate from estimator-confirmed inputs.
 **Files changed:** estimating_tool/observations.py, tests/test_observations.py, prompt-logs/Lutin1245.md
+
+## 2026-12-02 13:54
+**Prompt:**
+> Continue with my tasks
+
+**Summary of response:** Added a vendor-neutral local vision adapter boundary that accepts only prepared page images, requires the runtime to declare network access disabled, enforces a timeout contract, and rejects malformed, wrong-page, or wrong-model observations before review.
+**Files changed:** estimating_tool/model_adapter.py, tests/test_model_adapter.py, prompt-logs/Lutin1245.md

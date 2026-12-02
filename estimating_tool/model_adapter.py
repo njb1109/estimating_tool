@@ -100,22 +100,41 @@ class LocalModelAdapter:
                 raise ModelOutputValidationError(
                     f"Observation {index + 1} must be an object."
                 )
+            raw_candidate = dict(raw)
+            reported_page = raw_candidate.get("source_page", page.source_page)
+            if reported_page != page.source_page:
+                raise ModelOutputValidationError(
+                    f"Observation {index + 1} refers to source page "
+                    f"{reported_page}, expected {page.source_page}."
+                )
+            runtime_version = self._runtime.model_version.strip()
+            reported_version = raw_candidate.get("model_version", runtime_version)
+            if reported_version != runtime_version:
+                raise ModelOutputValidationError(
+                    f"Observation {index + 1} model_version does not match the runtime."
+                )
+            raw_candidate["source_page"] = page.source_page
+            raw_candidate["model_version"] = runtime_version
             try:
-                candidate = validate_observation(raw)
+                candidate = validate_observation(raw_candidate)
             except ObservationValidationError as error:
                 raise ModelOutputValidationError(
                     f"Observation {index + 1} is invalid: {error}"
                 ) from error
 
-            if candidate.source_page != page.source_page:
-                raise ModelOutputValidationError(
-                    f"Observation {index + 1} refers to source page "
-                    f"{candidate.source_page}, expected {page.source_page}."
-                )
-            if candidate.model_version != self._runtime.model_version.strip():
-                raise ModelOutputValidationError(
-                    f"Observation {index + 1} model_version does not match the runtime."
-                )
+            candidate = CandidateObservation(
+                observation_type=candidate.observation_type,
+                value=candidate.value,
+                unit=candidate.unit,
+                source_page=candidate.source_page,
+                source_region=candidate.source_region,
+                confidence=candidate.confidence,
+                evidence_note=(
+                    f"{candidate.evidence_note} "
+                    "Model-reported confidence is uncalibrated; estimator confirmation is required."
+                ),
+                model_version=candidate.model_version,
+            )
             candidates.append(candidate)
 
         return tuple(candidates)

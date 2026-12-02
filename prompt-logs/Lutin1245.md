@@ -225,3 +225,25 @@
 
 **Summary of response:** Added a vendor-neutral local vision adapter boundary that accepts only prepared page images, requires the runtime to declare network access disabled, enforces a timeout contract, and rejects malformed, wrong-page, or wrong-model observations before review.
 **Files changed:** estimating_tool/model_adapter.py, tests/test_model_adapter.py, prompt-logs/Lutin1245.md
+
+## 2026-12-02 13:55
+**Prompt:**
+> Create the local AI model
+
+**Summary of response:** Selected an Apache-2.0 vision model suited to local CPU inference and began implementing its offline runtime, pinned model provisioning, structured candidate extraction, and adapter integration.
+**Files changed:** estimating_tool/qwen_runtime.py, tools/download_local_model.py, requirements-local-ai.txt, tests/test_qwen_runtime.py, spec.md, .gitignore, estimating_tool/model_adapter.py, tests/test_model_adapter.py, prompt-logs/Lutin1245.md
+
+## 2026-12-02 13:56
+**Prompt:**
+> all of it
+
+**Summary of response:** Interpreted this as a request for the complete local AI path rather than only a model interface, including runtime implementation, local model setup, offline inference, structured extraction, and validation.
+**Files changed:** estimating_tool/qwen_runtime.py, tools/download_local_model.py, requirements-local-ai.txt, tests/test_qwen_runtime.py, spec.md, .gitignore, estimating_tool/model_adapter.py, tests/test_model_adapter.py, prompt-logs/Lutin1245.md
+**Additional files changed during this implementation:** estimating_tool/plan_analysis.py, tools/analyze_plan.py, tests/test_plan_analysis.py
+
+## 2026-12-02 14:03
+**Prompt:**
+> push and contiunue current processes
+
+**Summary of response:** Continued the local model dependency installation and attempted to pull before pushing. The pull was blocked because the current AI implementation and specification edits are uncommitted; validating and preserving those changes before rebasing and pushing.
+**Files changed:** prompt-logs/Lutin1245.md

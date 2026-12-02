@@ -62,6 +62,7 @@ class LocalModelAdapterTests(unittest.TestCase):
         self.assertEqual(result[0].source_page, 2)
         self.assertEqual(runtime.called_with, (self.image_path, 30))
         self.assertFalse(hasattr(result[0], "confirmed"))
+        self.assertIn("uncalibrated", result[0].evidence_note)
 
     def test_adapter_rejects_wrong_page_or_model_version(self) -> None:
         wrong_page = dict(self.observation, source_page=1)

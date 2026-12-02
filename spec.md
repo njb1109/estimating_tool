@@ -1,6 +1,7 @@
 ## Purpose
 The MVP is a single-user desktop application for residential construction estimators. It uses on-device vision AI to extract measurements and material callouts from home plans, then uses deterministic calculations to produce structural material quantity estimates for estimator review. It does not replace structural design, code review, or professional judgment, and it does not estimate material costs.
-
+python -m pip install -r requirements.txt
+python main.py
 ## Inputs
 - A plan set for one home, supplied as a multi-page PDF or as one or more PNG/JPEG images.
 - Clarifications and corrected measurements entered by the estimator during review.

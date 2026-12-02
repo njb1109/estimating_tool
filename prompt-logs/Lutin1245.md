@@ -190,3 +190,10 @@
 
 **Summary of response:** Selected PDF and image preprocessing as the first guided AI build step. No code or specification changes were made.
 **Files changed:** prompt-logs/Lutin1245.md
+
+## 2026-12-02 13:46
+**Prompt:**
+> You have permission to write code, redo the tasks from before
+
+**Summary of response:** Implemented the selected AI build step: local PDF and PNG/JPEG preprocessing that preserves source order, reports unsupported or corrupt inputs, and emits normalized page images with source-page metadata.
+**Files changed:** estimating_tool/__init__.py, estimating_tool/plan_preprocessing.py, requirements.txt, tests/test_plan_preprocessing.py, prompt-logs/Lutin1245.md

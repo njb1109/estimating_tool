@@ -186,7 +186,7 @@ class EstimatorMainWindow(QMainWindow):
         for row, data in enumerate(values):
             for column, text in enumerate(data):
                 table.setItem(row, column, QTableWidgetItem(text))
-        self.fit_table_headers(table)
+        self.configure_table_sizing(table)
         page.layout.addWidget(table)
 
         evidence = QFrame()
@@ -228,7 +228,7 @@ class EstimatorMainWindow(QMainWindow):
         for row, data in enumerate(rows):
             for column, text in enumerate(data):
                 table.setItem(row, column, QTableWidgetItem(text))
-        self.fit_table_headers(table)
+        self.configure_table_sizing(table)
         page.layout.addWidget(table)
 
         export_row = QHBoxLayout()
@@ -243,9 +243,13 @@ class EstimatorMainWindow(QMainWindow):
         page.layout.addLayout(export_row)
         return page
 
-    def fit_table_headers(self, table: QTableWidget) -> None:
+    def configure_table_sizing(self, table: QTableWidget) -> None:
+        table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        table.setTextElideMode(Qt.ElideNone)
+        table.setWordWrap(False)
         header = table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeToContents)
+        header.setResizeContentsPrecision(-1)
         header.setMinimumHeight(34)
         table.resizeColumnsToContents()
         metrics = header.fontMetrics()

@@ -487,8 +487,52 @@ This section records the design review decisions made for the short-term MVP and
 
 ## Team workflow
 
-Thane - 
+The team will use the following primary ownership model. A primary owner leads implementation and maintainability for an area, while all members review the affected work and Ryan validates the completed behavior against this specification. No member should mark work complete until the required acceptance checks pass.
 
-Nathan -
+| Area | Primary owner | Responsibilities | Collaborators and handoffs |
+| --- | --- | --- | --- |
+| Local AI runtime and model integration | Thane | Select and configure the local vision-capable model adapter; prepare pages; enforce network-disabled execution; validate structured model output; handle model availability, timeout, and fallback behavior; preserve model version metadata. | Nathan displays processing and fallback status. Ryan verifies offline operation and failure handling. |
+| Plan import and page processing | Thane | Import multi-page PDFs and PNG/JPEG images; preserve PDF page order; support estimator image ordering; detect unsupported, unreadable, or corrupt inputs; preserve confirmed project data when processing fails. | Nathan provides upload and processing screens. Ryan verifies import and error cases. |
+| Extracted measurement interpretation | Thane | Convert vision-model observations into validated candidate measurements and source-page references; capture confidence/evidence notes; prevent uncertain values from being treated as confirmed; support manual measurement entry. | Nathan presents candidates and clarification requests. Ryan verifies missing-value and confidence behavior. |
+| Desktop project UI and application shell | Nathan | Build the PySide6 desktop shell, persistent sidebar, project/upload/processing/review/estimate navigation, light/dark theme switch, and persistent theme choice. | Thane supplies processing states and measurement data. Ryan validates usability and navigation behavior. |
+| Project and estimate review UI | Nathan | Display measurements, page references, evidence, editable values, clarification requests, calculation inputs, incomplete states, and recalculate controls without displaying uploaded plans in the app. | Thane supplies normalized measurements and incomplete state. Ryan validates editing and recalculation behavior. |
+| Estimate presentation | Nathan | Build the estimate summary and grouped concrete, wood framing, cold-formed steel, and sheathing/board tables; show base quantity, waste, final quantity, units, assumptions, source page, and review status. | Thane provides calculation results and formulas. Ryan checks display accuracy and unit labels. |
+| Deterministic calculation engine | Thane | Implement the US customary unit rules, concrete, wood, cold-formed steel, and sheet calculations; apply fixed MVP waste factors; retain full precision; round pieces and sheets correctly; mark missing inputs as incomplete. | Nathan builds edit and result surfaces. Ryan verifies every acceptance calculation and formula display. |
+| Local project persistence | Thane | Implement the SQLite project lifecycle, persist projects and estimates, preserve drafts and confirmed inputs, store exports metadata, and support project deletion with associated-file cleanup after confirmation. | Nathan provides explicit save/delete and warning interactions. Ryan validates reopen and deletion behavior. |
+| PDF and CSV export | Nathan | Generate exports that match the finalized in-app estimate, including units, waste factors, assumptions, source pages, and review status; surface export failures clearly. | Thane provides finalized calculation data. Ryan performs export parity checks. |
+| Failure reporting and local-first behavior | Nathan | Present unsupported/corrupt file, unreadable page, unavailable AI, storage, and export errors clearly while preserving project state. | Thane implements recovery and fallback behavior. Ryan verifies errors do not report failed operations as successful. |
+| Project deletion and external plan viewing | Nathan | Add confirmed project-deletion controls and external PDF/image viewer integration using source-page references when supported. | Thane supplies project file locations and source references. Ryan verifies confirmation and file cleanup. |
+| Acceptance testing and quality validation | Ryan | Lead the test plan, acceptance-case execution, regression checks, unit-label review, cross-screen/export parity checks, and finalization safeguards; report defects with reproducible steps and responsible owner. | Thane and Nathan fix defects in their respective areas and rerun affected checks. |
+| Documentation and requirements traceability | Ryan | Keep spec decisions traceable to implementation; review calculation assumptions, acceptance criteria, UI states, and final status; maintain the prompt log and record unresolved items or design decisions. | Thane and Nathan update affected specification and implementation documentation. |
 
-Ryan -
+### Task assignments
+
+| Task already defined in the specification | Primary responsible member | Definition of done |
+| --- | --- | --- |
+| Create the local project and open-project workflow | Nathan | Estimator can create/open a local project and the application restores persisted draft and confirmed data. |
+| Import a multi-page PDF or PNG/JPEG set and preserve plan order | Thane | Accepted files import successfully, PDF order is preserved, images can be arranged, and unsupported/corrupt files show clear errors. |
+| Prepare plan pages locally and run on-device AI processing | Thane | Page preparation and structured extraction complete without network access when the local model is available. |
+| Show processing progress and cancellation | Nathan | One overall progress bar, status text, and cancel action clearly show completion, cancellation, or failure. |
+| Enter or confirm US customary measurement inputs | Nathan | Review controls accept feet, inches, and applicable quantities and preserve unit normalization for calculations. |
+| Review measurements, evidence, source pages, and clarifications | Nathan | Every candidate or edited value shows source page, unit, confidence/evidence, and resolved or incomplete status. |
+| Edit confirmed measurements and rerun calculations | Nathan | Editing invalidates affected results, recalculation uses confirmed inputs, and the inputs/formula remain visible. |
+| Prevent finalization with missing or uncertain inputs | Thane | Missing or uncertain required values remain incomplete and cannot be finalized unless explicitly resolved or excluded. |
+| Implement concrete volume calculations | Thane | Slab, footing, wall, column, stair, and triangular quantities follow the specified formulas and US unit conversions. |
+| Implement wood framing calculations | Thane | Board feet, studs, plates, openings, joists, rafters, blocking, and applicable waste follow the specification. |
+| Implement cold-formed steel calculations | Thane | Member interpretation, counts, track, bracing, joists, sheathing, fasteners, weight, and fixed MVP waste rules are implemented. |
+| Implement sheathing and board calculations | Thane | Wall, gable, roof, floor, sheet-size, pitch-factor, opening, and waste calculations follow the specified formulas. |
+| Build grouped estimate presentation | Nathan | Concrete, wood framing, cold-formed steel, and sheathing/board items are grouped with complete quantity, unit, waste, assumption, source, and status fields. |
+| Export finalized PDF and CSV reports | Nathan | PDF and CSV exports match the finalized in-app estimate and contain all required fields and units. |
+| Support light and dark themes | Nathan | Theme switch is readable, in-app, and remembered between sessions. |
+| Preserve and delete local projects | Thane | Closing/reopening preserves projects; confirmed deletion removes database records, imported plans, and generated exports. |
+| Report failures and preserve project data | Nathan | Corrupt files, unreadable pages, unavailable AI, storage/export failures, and cancellations are explicit and never presented as success. |
+| Support manual entry and calculation fallback | Thane | Estimators can enter measurements manually and produce deterministic estimates when the local model is unavailable. |
+| Run the acceptance cases and final review | Ryan | All acceptance criteria have an executed check, recorded result, and resolved defect or explicit unresolved status. |
+
+### Decision and escalation workflow
+
+- The primary owner makes implementation choices within the assigned area, but must consult the other owners when the work changes a calculation, UI state, data format, or failure behavior.
+- Disagreements about requirements are resolved against [spec.md](./spec.md); unresolved conflicts are documented under **Design Review** rather than silently invented in implementation.
+- Ryan reports acceptance failures and identifies the primary owner responsible for correction.
+- Thane and Nathan fix defects in their areas, then Ryan reruns the applicable acceptance checks and records the outcome.
+- Completed work is reviewed for source values, unit labels, confirmed-input status, export parity, offline behavior, and project lifecycle impact before it is considered done.

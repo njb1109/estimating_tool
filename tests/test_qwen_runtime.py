@@ -1,6 +1,7 @@
 import unittest
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 from estimating_tool.model_adapter import (
     LocalModelUnavailableError,
@@ -29,6 +30,22 @@ class ParseObservationResponseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             with self.assertRaisesRegex(LocalModelUnavailableError, "model files are missing"):
                 Qwen3VLRuntime(Path(temp_dir))
+
+    def test_incomplete_vision_dependencies_report_install_instructions(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            model_path = Path(temp_dir)
+            (model_path / "config.json").touch()
+            (model_path / "model.safetensors").touch()
+
+            with patch(
+                "transformers.AutoProcessor.from_pretrained",
+                side_effect=ImportError("torchvision is missing"),
+            ):
+                with self.assertRaisesRegex(
+                    LocalModelUnavailableError,
+                    "Local AI dependencies are incomplete",
+                ):
+                    Qwen3VLRuntime(model_path)
 
 
 if __name__ == "__main__":

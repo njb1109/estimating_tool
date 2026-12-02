@@ -69,6 +69,11 @@ class Qwen3VLRuntime:
                 torch_dtype=torch.float32,
             ).to("cpu")
             self._model.eval()
+        except ImportError as error:
+            raise LocalModelUnavailableError(
+                "Local AI dependencies are incomplete. Install them with "
+                "'python -m pip install -r requirements-local-ai.txt'."
+            ) from error
         except (OSError, RuntimeError, ValueError) as error:
             raise LocalModelUnavailableError(
                 f"Could not load the local Qwen3-VL model: {error}"
@@ -202,8 +207,7 @@ Return ONLY a JSON array. Each object must contain:
 - unit: one of ft, in, ft², ft³, yd³, lb, BF, linear ft, pieces, sheets; use null only for material_callout
 - confidence: your self-assessed number from 0 to 1
 - evidence_note: brief description of the visible label or evidence
-- source_region: optional normalized page rectangle with numeric x0, y0, x1, y1 values from 0 to 1
-
+Do not output source_region; coordinates are optional and not required by this runtime.
 Do not include source_page or model_version; the application supplies those.
 Do not add markdown, comments, or explanatory prose. Return [] when nothing
 can be read confidently. Every candidate requires estimator review; your

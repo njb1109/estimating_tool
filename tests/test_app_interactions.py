@@ -1,0 +1,153 @@
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+
+from estimating_tool.app import EstimatorMainWindow
+from estimating_tool.interactive_app import MeasurementDialog
+
+
+class AppInteractionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self.temporary_directory.name) / "app-data"
+        self.window = EstimatorMainWindow(self.data_dir)
+
+    def tearDown(self) -> None:
+        self.window.close()
+        self.temporary_directory.cleanup()
+
+    def _create_project(self) -> str:
+        with patch(
+            "estimating_tool.interactive_app.QInputDialog.getText",
+            return_value=("Acceptance Project", True),
+        ):
+            self.window.create_project_button.click()
+        self.assertIsNotNone(self.window.current_project_id)
+        return str(self.window.current_project_id)
+
+    def _enter_measurement(self, name: str, value: str, unit: str) -> None:
+        dialog = MeasurementDialog(self.window, [])
+        dialog.name.setCurrentText(name)
+        dialog.value.setText(value)
+        dialog.unit.setCurrentText(unit)
+        with (
+            patch(
+                "estimating_tool.interactive_app.MeasurementDialog",
+                return_value=dialog,
+            ),
+            patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted),
+        ):
+            self.window.add_measurement_button.click()
+
+    def test_buttons_create_edit_recalculate_finalize_and_export(self) -> None:
+        project_id = self._create_project()
+        project_label = f"Acceptance Project ({project_id[:8]})"
+        with patch(
+            "estimating_tool.interactive_app.QInputDialog.getItem",
+            return_value=(project_label, True),
+        ):
+            self.window.open_project_button.click()
+        self.assertEqual(self.window.current_project_id, project_id)
+
+        self._enter_measurement("Slab length", "20", "ft")
+        self._enter_measurement("Slab width", "30", "ft")
+        self._enter_measurement("Slab thickness", "4", "in")
+
+        self.window.recalculate_button.click()
+        self.assertTrue(self.window.finalize_button.isEnabled())
+        self.assertEqual(
+            self.window.estimate_table.item(0, 4).text(),
+            "206 ft³ / 7.63 yd³",
+        )
+
+        self.window.review_table.item(0, 1).setText("25")
+        self.assertFalse(self.window.finalize_button.isEnabled())
+        self.window.recalculate_button.click()
+        self.assertFalse(self.window.finalize_button.isEnabled())
+        self.window.review_table.selectRow(0)
+        self.window.confirm_measurement_button.click()
+        self.window.recalculate_button.click()
+        self.assertTrue(self.window.finalize_button.isEnabled())
+
+        with patch(
+            "estimating_tool.interactive_app.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ):
+            self.window.finalize_button.click()
+        self.assertTrue(self.window.export_csv_button.isEnabled())
+
+        export_path = Path(self.temporary_directory.name) / "estimate.csv"
+        pdf_path = Path(self.temporary_directory.name) / "estimate.pdf"
+        with (
+            patch(
+                "estimating_tool.interactive_app.QFileDialog.getSaveFileName",
+                return_value=(str(export_path), "CSV files (*.csv)"),
+            ),
+            patch.object(self.window, "_show_info"),
+        ):
+            self.window.export_csv_button.click()
+        self.assertTrue(export_path.is_file())
+        self.assertIn("257.5 ft³ / 9.54 yd³", export_path.read_text(encoding="utf-8-sig"))
+        self.assertEqual(
+            self.window.store.get_project(project_id)["finalized"], 1
+        )
+
+        with (
+            patch(
+                "estimating_tool.interactive_app.QFileDialog.getSaveFileName",
+                return_value=(str(pdf_path), "PDF files (*.pdf)"),
+            ),
+            patch.object(self.window, "_show_info"),
+        ):
+            self.window.export_pdf_button.click()
+        self.assertTrue(pdf_path.is_file())
+        self.assertTrue(pdf_path.read_bytes().startswith(b"%PDF"))
+
+        with patch(
+            "estimating_tool.interactive_app.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ):
+            self.window.delete_project_button.click()
+        self.assertIsNone(self.window.current_project_id)
+        self.assertFalse(self.window.export_csv_button.isEnabled())
+        self.assertFalse(self.window.export_pdf_button.isEnabled())
+
+    def test_plan_upload_and_remove_buttons_update_local_project(self) -> None:
+        project_id = self._create_project()
+        source = Path(self.temporary_directory.name) / "sheet.png"
+        source.write_bytes(b"not an image")
+
+        with patch(
+            "estimating_tool.interactive_app.QFileDialog.getOpenFileNames",
+            return_value=([str(source)], ""),
+        ):
+            self.window.add_files_button.click()
+        plans = self.window.store.list_plans(project_id)
+        self.assertEqual(len(plans), 1)
+        with patch.object(self.window, "_show_warning"):
+            self.window.process_plans_button.click()
+            deadline = time.monotonic() + 10
+            while self.window._analysis_thread is not None and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(0.01)
+        self.assertIsNone(self.window._analysis_thread)
+        self.assertIn("failed", self.window.processing_status.text().lower())
+
+        self.window.plan_list.setCurrentRow(0)
+        self.window.remove_plan_button.click()
+        self.assertEqual(self.window.store.list_plans(project_id), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

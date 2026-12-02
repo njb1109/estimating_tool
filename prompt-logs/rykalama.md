@@ -171,3 +171,97 @@
 
 **Summary of response:** Summarized Ryan's validation and documentation responsibilities in simple bullets, explained that he can start after the current implementation pieces are available, and identified the required handoffs before final validation.
 **Files changed:** prompt-logs/rykalama.md
+
+## Validation checklist
+
+### Before testing
+
+- [ ] Use a multi-page PDF plan.
+- [ ] Use PNG/JPEG plan images.
+- [ ] Confirm PDF pages stay in the correct order.
+- [ ] Confirm image pages can be rearranged.
+- [ ] Prepare a test with missing measurements.
+- [ ] Prepare a test with uncertain measurements.
+- [ ] Prepare an unsupported or corrupt file.
+
+### Calculations
+
+- [ ] Test a 20 ft × 30 ft slab with 4 in thickness. Expected: 200 ft³ base and 7.41 yd³ base; with 3% waste: 206 ft³ and 7.63 yd³.
+- [ ] Test a 30 ft wall with studs at 16 in on center. Expected: 24 studs and 90 linear ft of plates.
+- [ ] Test wall sheathing. Expected: 40 sheets base and 42 sheets with 5% waste.
+- [ ] Test roof sheathing with a 6/12 pitch. Expected: 53 sheets base and 56 sheets with 5% waste.
+- [ ] Confirm pieces and sheets round up.
+- [ ] Confirm continuous quantities show no more than two decimal places.
+- [ ] Confirm waste is applied only once.
+- [ ] Confirm base and final quantities are both shown.
+- [ ] Confirm every quantity includes a unit label.
+- [ ] Confirm the formula is visible.
+
+### Inputs and review
+
+- [ ] Confirm only US customary units are accepted.
+- [ ] Confirm metric inputs are rejected.
+- [ ] Confirm missing inputs create an incomplete item.
+- [ ] Confirm uncertain inputs require clarification.
+- [ ] Confirm the app does not guess missing dimensions.
+- [ ] Confirm source page and confidence notes are shown.
+- [ ] Edit a confirmed measurement.
+- [ ] Confirm the old result becomes invalid.
+- [ ] Recalculate and confirm the new result uses the edited value.
+- [ ] Confirm opening-framing information must be entered or confirmed.
+
+### Import and processing
+
+- [ ] Import a valid PDF successfully.
+- [ ] Import valid PNG/JPEG images successfully.
+- [ ] Try a corrupt or unsupported file.
+- [ ] Confirm a clear error appears.
+- [ ] Confirm the project and confirmed inputs are preserved.
+- [ ] Cancel processing.
+- [ ] Confirm cancellation is clearly different from success.
+- [ ] Test processing with the local AI unavailable.
+- [ ] Confirm manual entry still works.
+
+### Estimate and exports
+
+- [ ] Confirm items are grouped by material category.
+- [ ] Confirm assumptions and waste factors are visible.
+- [ ] Confirm incomplete items cannot be finalized.
+- [ ] Finalize an estimate with all required inputs.
+- [ ] Export to PDF.
+- [ ] Export to CSV.
+- [ ] Confirm the exports match the estimate screen.
+- [ ] Confirm exports include units, source pages, assumptions, and review status.
+
+### Look and feel
+
+- [ ] Test light mode.
+- [ ] Test dark mode.
+- [ ] Confirm the theme is readable.
+- [ ] Confirm the theme choice is remembered.
+- [ ] Confirm navigation clearly shows the current screen.
+- [ ] Confirm buttons have clear text labels.
+- [ ] Confirm statuses do not rely only on color.
+- [ ] Confirm quantities and units are easy to scan.
+- [ ] Confirm the layout is not crowded.
+- [ ] Confirm uploaded plans are not embedded inside the app.
+- [ ] Confirm the app can open the source plan externally when needed.
+
+### Saving and safety
+
+- [ ] Close and reopen the app.
+- [ ] Confirm the project is still saved.
+- [ ] Delete a project only after confirmation.
+- [ ] Confirm associated project files are removed.
+- [ ] Confirm no plan or project data is sent externally.
+- [ ] Record every failure with steps to reproduce.
+- [ ] After a fix, rerun the affected checklist item.
+
+## 2026-12-02 13:52 (local time)
+**Prompt:**
+> Can you add this checklist to my prompt.md (for rykalama) so I can reference it later?
+>
+> @c:\Users\rykal\OneDrive - Brigham Young University\Desktop\CCE 270\cce270\estimating_tool\prompt-logs\rykalama.md
+
+**Summary of response:** Added the validation checklist to the rykalama prompt log for later reference. The specification file was read but not modified.
+**Files changed:** prompt-logs/rykalama.md

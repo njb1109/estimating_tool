@@ -183,3 +183,10 @@
 
 **Summary of response:** Reviewed the AI architecture and Thane's assigned AI/backend tasks, and prepared a guided build sequence centered on page preprocessing, a local model adapter, schema validation, confirmed-input separation, deterministic calculation, persistence, fallback behavior, and offline validation.
 **Files changed:** prompt-logs/Lutin1245.md
+
+## 2026-12-02 13:45
+**Prompt:**
+> 2. Build PDF and image preprocessing
+
+**Summary of response:** Selected PDF and image preprocessing as the first guided AI build step. No code or specification changes were made.
+**Files changed:** prompt-logs/Lutin1245.md

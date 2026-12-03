@@ -365,3 +365,10 @@
 
 **Summary of response:** Made the Review action read Calculate until a calculation succeeds for that project, then Recalculate after edits and when switching projects. Cross-checked the group prompt logs and documented the missed table-sizing and prepared-page sizing requirements, plus this button behavior, in spec.md.
 **Files changed:** estimating_tool/interactive_app.py, spec.md, tests/test_app_interactions.py, prompt-logs/rykalama.md
+
+## 2026-12-03 10:42 (local time)
+**Prompt:**
+> Can you help me open up the desktop app?
+
+**Summary of response:** Checked the project instructions and tried to locate the desktop app. The documented entry point, main.py, and app source files are missing from the current workspace, and no installed estimating app is available to launch.
+**Files changed:** prompt-logs/rykalama.md

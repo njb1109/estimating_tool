@@ -331,3 +331,16 @@
 
 **Summary of response:** Audited all tracked Python source and test files, removed repeated pitch calculation and required-name set construction, and consolidated the shared CSV/PDF export schema while preserving distinct code paths where their semantics differ. Ran the project validation suite and checked workspace diagnostics.
 **Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, prompt-logs/rykalama.md
+
+## 2026-12-02 21:27 (local time)
+**Prompt:**
+> <current_datetime>2026-12-02T21:26:57.061-07:00</current_datetime>
+>
+> One problem I am experiencing with the estimate page on the app is that the finalize estimate, export pdf, and export csv buttons aren't working. It nay be because I was doing manual estimates. Could you help fix this and figure out what's wrong?
+>
+> <tagged_files>
+> * c:\Users\rykal\OneDrive - Brigham Young University\Desktop\CCE 270\cce270\estimating_tool\spec.md (551 lines)
+> </tagged_files>
+
+**Summary of response:** Inspected the manual-entry, recalculation, finalization, and export flows. All 44 tests pass, including the specification's four exact calculations and an end-to-end manual-measurement finalization/export test; asked whether the buttons are disabled or fail when clicked and which inputs were entered.
+**Files changed:** prompt-logs/rykalama.md

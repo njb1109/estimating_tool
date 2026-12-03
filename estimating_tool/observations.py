@@ -100,8 +100,12 @@ def validate_observation(raw: Mapping[str, object]) -> CandidateObservation:
     if isinstance(value, str):
         if not value.strip():
             raise ObservationValidationError("value must not be empty.")
-    elif not math.isfinite(float(value)):
-        raise ObservationValidationError("value must be finite.")
+        normalized_value: str | int | float = value
+    else:
+        numeric_value = float(value)
+        if not math.isfinite(numeric_value):
+            raise ObservationValidationError("value must be finite.")
+        normalized_value = value if isinstance(value, int) else numeric_value
 
     unit_value = raw["unit"]
     if unit_value is None and observation_type is ObservationType.MATERIAL_CALLOUT:
@@ -138,7 +142,7 @@ def validate_observation(raw: Mapping[str, object]) -> CandidateObservation:
 
     return CandidateObservation(
         observation_type=observation_type,
-        value=value,
+        value=normalized_value,
         unit=unit,
         source_page=source_page,
         source_region=region,

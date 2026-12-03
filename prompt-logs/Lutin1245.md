@@ -305,3 +305,12 @@
 
 **Summary of response:** Added a clear Estimate-screen empty state for recalculations that produce no supported rows, with guidance to check measurement names, values, units, and confirmation status. Added a regression test for confirming an unsupported measurement and updated the estimate-screen specification.
 **Files changed:** estimating_tool/interactive_app.py, tests/test_app_interactions.py, spec.md, prompt-logs/Lutin1245.md
+
+## 2026-12-02 20:38 (local time)
+**Prompt:**
+> fix the code on lin 141 of observations.py
+>
+> Attached file: estimating_tool/observations.py
+
+**Summary of response:** Fixed the Pylance type error by normalizing accepted numeric `Real` values to the candidate model's declared `str | int | float` value type while preserving integers. Added a regression test for a `Fraction` input.
+**Files changed:** estimating_tool/observations.py, tests/test_observations.py, prompt-logs/Lutin1245.md

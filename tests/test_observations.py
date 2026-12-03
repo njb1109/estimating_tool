@@ -1,4 +1,5 @@
 import unittest
+from fractions import Fraction
 
 from estimating_tool.observations import (
     CandidateObservation,
@@ -46,6 +47,14 @@ class ValidateObservationTests(unittest.TestCase):
 
         self.assertEqual(candidate.value, "362S162-33")
         self.assertIsNone(candidate.unit)
+
+    def test_normalizes_real_values_to_supported_numeric_types(self) -> None:
+        observation = dict(self.valid_observation, value=Fraction(1, 2))
+
+        candidate = validate_observation(observation)
+
+        self.assertIs(type(candidate.value), float)
+        self.assertEqual(candidate.value, 0.5)
 
     def test_rejects_missing_or_unsupported_fields(self) -> None:
         missing = dict(self.valid_observation)

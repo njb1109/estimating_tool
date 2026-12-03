@@ -261,3 +261,10 @@
 
 **Summary of response:** Read AGENTS.md and the relevant specification sections, pulled the latest remote changes, and recorded this prompt.
 **Files changed:** prompt-logs/Lutin1245.md
+
+## 2026-12-02 17:48
+**Prompt:**
+> get the code process images faster
+
+**Summary of response:** Profiled the offline image-analysis path and optimized CPU inference with hardware-gated BF16 plus a smaller model input cap. The same synthetic plan produced the same four candidates in 141.1 seconds instead of 288.91 seconds.
+**Files changed:** estimating_tool/qwen_runtime.py, tests/test_qwen_runtime.py, prompt-logs/Lutin1245.md

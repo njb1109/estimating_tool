@@ -23,8 +23,17 @@ MODEL_VERSION = f"Qwen3-VL-2B-Instruct@{MODEL_REVISION[:12]}"
 DEFAULT_MODEL_PATH = (
     Path(__file__).resolve().parent.parent / "models" / "qwen3-vl-2b-instruct"
 )
-_MAX_IMAGE_SIDE = 2048
+_MAX_IMAGE_SIDE = 1536
 _MAX_NEW_TOKENS = 1024
+
+
+def _has_fast_cpu_bfloat16(torch_module: object) -> bool:
+    detector = getattr(
+        getattr(torch_module, "cpu", None),
+        "_is_avx512_bf16_supported",
+        None,
+    )
+    return callable(detector) and bool(detector())
 
 
 class Qwen3VLRuntime:
@@ -56,6 +65,11 @@ class Qwen3VLRuntime:
                 "'python -m pip install -r requirements-local-ai.txt'."
             ) from error
 
+        inference_dtype = (
+            torch.bfloat16
+            if _has_fast_cpu_bfloat16(torch)
+            else torch.float32
+        )
         try:
             self._processor = AutoProcessor.from_pretrained(
                 str(model_path),
@@ -66,7 +80,7 @@ class Qwen3VLRuntime:
                 str(model_path),
                 local_files_only=True,
                 trust_remote_code=False,
-                torch_dtype=torch.float32,
+                dtype=inference_dtype,
             ).to("cpu")
             self._model.eval()
         except ImportError as error:

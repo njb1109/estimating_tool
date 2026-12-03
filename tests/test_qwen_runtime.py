@@ -47,6 +47,36 @@ class ParseObservationResponseTests(unittest.TestCase):
                 ):
                     Qwen3VLRuntime(model_path)
 
+    def test_selects_bfloat16_only_when_cpu_supports_it(self) -> None:
+        import torch
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            model_path = Path(temp_dir)
+            (model_path / "config.json").touch()
+            (model_path / "model.safetensors").touch()
+
+            for supported, expected_dtype in (
+                (True, torch.bfloat16),
+                (False, torch.float32),
+            ):
+                with self.subTest(supported=supported):
+                    with patch.object(
+                        torch.cpu,
+                        "_is_avx512_bf16_supported",
+                        return_value=supported,
+                        create=True,
+                    ):
+                        with patch("transformers.AutoProcessor.from_pretrained"):
+                            with patch(
+                                "transformers.Qwen3VLForConditionalGeneration.from_pretrained"
+                            ) as model_load:
+                                Qwen3VLRuntime(model_path)
+
+                    self.assertIs(
+                        model_load.call_args.kwargs["dtype"],
+                        expected_dtype,
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

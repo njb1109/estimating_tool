@@ -305,3 +305,16 @@
 
 **Summary of response:** Capped prepared PDF and image dimensions to the local model's existing input limit, avoiding oversized intermediate renders while preserving the model input size. Verified all project tests, including the specification's exact calculation cases; CPU-only model inference remains a separate speed limit.
 **Files changed:** estimating_tool/plan_preprocessing.py, estimating_tool/qwen_runtime.py, tests/test_plan_preprocessing.py, prompt-logs/rykalama.md
+
+## 2026-12-02 19:07 (local time)
+**Prompt:**
+> <current_datetime>2026-12-02T19:06:45.832-07:00</current_datetime>
+>
+> Is there anything else I can do? Is the AI the problem?
+>
+> <tagged_files>
+> * c:\Users\rykal\OneDrive - Brigham Young University\Desktop\CCE 270\cce270\estimating_tool\spec.md (548 lines)
+> </tagged_files>
+
+**Summary of response:** Explained that the sequential CPU-only local vision model is the likely dominant runtime cost, described practical ways to reduce page count and memory pressure, and outlined model and hardware options that would require validation against the project specification.
+**Files changed:** prompt-logs/rykalama.md

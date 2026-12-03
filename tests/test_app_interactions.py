@@ -204,6 +204,7 @@ class AppInteractionTests(unittest.TestCase):
 
     def test_buttons_create_edit_recalculate_finalize_and_export(self) -> None:
         project_id = self._create_project()
+        self.assertEqual(self.window.recalculate_button.text(), "Calculate")
         self.window.store.create_project("Another Project")
         self.window.refresh_recent_projects()
         self.window.pages.setCurrentWidget(self.window.project_page)
@@ -242,6 +243,7 @@ class AppInteractionTests(unittest.TestCase):
         self._enter_measurement("Slab thickness", "4", "in")
 
         self.window.recalculate_button.click()
+        self.assertEqual(self.window.recalculate_button.text(), "Recalculate")
         self.assertTrue(self.window.finalize_button.isEnabled())
         self.assertEqual(self.window.estimate_progress.value(), 100)
         self.assertEqual(
@@ -261,6 +263,7 @@ class AppInteractionTests(unittest.TestCase):
         self.assertIsNotNone(value_item)
         assert value_item is not None
         value_item.setText("25")
+        self.assertEqual(self.window.recalculate_button.text(), "Recalculate")
         self.assertFalse(self.window.finalize_button.isEnabled())
         self.assertEqual(self.window.estimate_progress.value(), 0)
         self.assertEqual(
@@ -268,6 +271,7 @@ class AppInteractionTests(unittest.TestCase):
             "Needs recalculation",
         )
         self.window.recalculate_button.click()
+        self.assertEqual(self.window.recalculate_button.text(), "Recalculate")
         self.assertFalse(self.window.finalize_button.isEnabled())
         self.window.pages.setCurrentWidget(self.window.review_page)
         self.window.review_table.selectRow(0)
@@ -322,6 +326,37 @@ class AppInteractionTests(unittest.TestCase):
         self.assertIs(self.window.pages.currentWidget(), self.window.project_page)
         self.assertFalse(self.window.export_csv_button.isEnabled())
         self.assertFalse(self.window.export_pdf_button.isEnabled())
+
+    def test_calculate_label_tracks_prior_estimates_per_project(self) -> None:
+        project_id = self._create_project()
+        self.assertEqual(self.window.recalculate_button.text(), "Calculate")
+        for name, value, unit in (
+            ("Slab length", "20", "ft"),
+            ("Slab width", "30", "ft"),
+            ("Slab thickness", "4", "in"),
+        ):
+            self.window.store.add_measurement(
+                project_id,
+                name=name,
+                value=value,
+                unit=unit,
+                source_page=None,
+                source_path=None,
+                evidence="Entered by estimator.",
+                confidence="Manual",
+                status="Confirmed",
+            )
+
+        self.window.recalculate_button.click()
+        self.assertEqual(self.window.recalculate_button.text(), "Recalculate")
+
+        self.window._calculated_project_ids.clear()
+        self.assertTrue(self.window._load_project(project_id))
+        self.assertEqual(self.window.recalculate_button.text(), "Recalculate")
+
+        new_project = self.window.store.create_project("Uncalculated Project")
+        self.assertTrue(self.window._load_project(str(new_project["id"])))
+        self.assertEqual(self.window.recalculate_button.text(), "Calculate")
 
     def test_unopened_project_can_be_deleted_from_project_list(self) -> None:
         active_project_id = self._create_project()

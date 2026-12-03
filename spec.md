@@ -316,9 +316,9 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
  - They will know how homes are built. They will know the basics of estimating and how to estimate a home.
 
 ## Screens
-- **Project and upload:** Create a local project, or select a project in the Project list and click Open Project. The button highlights blue while a project is selected; opening it displays the Upload screen. A selected project can also be deleted without opening it, after confirmation. Creating a project displays the Upload screen and highlights Upload in the sidebar. Choose a PDF or image set and add plan notes or clarifications.
-- **Processing:** Show progress while pages are prepared and analyzed. Before local model inference, ask the estimator to select one or more pages from a checkable page list; clicking a page toggles its selection. The Analyze Selected Pages action closes the dialog and starts inference for selected pages only. Cancelling page selection must not start inference. Allow processing cancellation and report unsupported or unreadable files clearly.
-- **Review:** Show extracted measurements, material callouts, source-page references, confidence/evidence notes, and clarification requests. Do not embed the uploaded plan set in the application. Provide an action to open the source PDF or image in the operating system's external viewer, with the relevant page reference when supported. Let the estimator edit values and rerun calculations. Confirming selected measurements automatically recalculates and opens the estimate; incomplete items remain flagged and cannot be finalized.
+- **Project and upload:** Create a local project, or select a project in the Project list and click Open Project without opening another project-selection dialog. The button highlights blue while a project is selected; opening it displays the Upload screen and selects Upload in the sidebar. A selected project can also be deleted without opening it, after confirmation. Creating a project displays the Upload screen and highlights Upload in the sidebar. Choose a PDF or image set and add plan notes or clarifications.
+- **Processing:** Show progress while pages are prepared and analyzed. Resize oversized PDF renders and images to the configured maximum prepared-page dimensions while preserving aspect ratio. Before local model inference, ask the estimator to select one or more pages from a checkable page list; clicking a page toggles its selection. The Analyze Selected Pages action closes the dialog and starts inference for selected pages only. Cancelling page selection must not start inference. Allow processing cancellation and report unsupported or unreadable files clearly.
+- **Review:** Show extracted measurements, material callouts, source-page references, confidence/evidence notes, and clarification requests. Do not embed the uploaded plan set in the application. Provide an action to open the source PDF or image in the operating system's external viewer, with the relevant page reference when supported. Let the estimator edit values and rerun calculations. Label the calculation action **Calculate** until the project has a successful estimate calculation; afterward label it **Recalculate**, including after input edits and when reopening a project with a saved estimate. Confirming selected measurements automatically recalculates and opens the estimate; incomplete items remain flagged and cannot be finalized.
 - **Estimate:** Show grouped itemized quantities, units, assumptions, incomplete items, and export actions for PDF and CSV. Let the estimator finalize only when required inputs are resolved.
 
 ## Platform and Structure
@@ -347,6 +347,7 @@ This will be a single-user desktop application. It will run on the estimator's c
 9. With the local model available, plan processing and estimating work without network access; no plan or project data is transmitted externally.
 10. Closing and reopening the application preserves local projects. Deleting a project removes its local project data and associated files after confirmation.
 11. Before model inference, the estimator chooses one or more plan pages to analyze; clicking a selected page deselects it, unselected pages are skipped, and cancelling the selection starts no inference.
+12. The Review calculation action reads **Calculate** before its first successful calculation for a project, changes to **Recalculate** afterward, remains **Recalculate** after input edits, and reflects saved estimates when switching between projects.
 
 ## Validation plan
 
@@ -404,6 +405,25 @@ For each validation case, record the inputs entered, the observed result, and th
 - Repeating a calculation with the same confirmed, normalized inputs produces the same result, regardless of whether the inputs came from manual entry or an AI candidate that was later confirmed.
 - Editing a confirmed input invalidates the prior result until recalculation; the refreshed result uses the edited input and formula.
 
+### UI workflow checks
+
+**Calculation action label**
+
+- Open a new project with no saved estimate; expected button label: **Calculate**.
+- Complete a calculation; expected button label changes to **Recalculate**.
+- Edit a confirmed measurement; the result becomes stale and the button remains **Recalculate**.
+- Open a different project with no saved estimate; expected button label: **Calculate**. Reopen a project with a saved estimate; expected label: **Recalculate**.
+
+**Table content sizing**
+
+- Populate the Review and Estimate tables with headers and cell content wider than the default column widths.
+- Expected: columns resize to fit content, headers and cell text are not elided, and horizontal scrolling is available when the table exceeds the window.
+
+**Prepared page sizing**
+
+- Prepare PDF pages and raster images larger than the configured maximum prepared-page dimensions.
+- Expected: prepared images do not exceed that maximum, aspect ratio is preserved, and original source files remain available for external viewing.
+
 ### Edge and failure cases
 
 - Reject zero or negative dimensions, spacing, sheet dimensions, and waste factors below zero; report the invalid field with its unit.
@@ -445,6 +465,7 @@ For each validation case, record the inputs entered, the observed result, and th
 - Use balanced density: fit useful estimate rows on screen while keeping controls and sections comfortably spaced.
 - Align numeric values consistently and keep each value close to its unit label.
 - Group related measurements, assumptions, and quantities; avoid crowding the estimate with decorative elements.
+- Resize Review and Estimate table columns as content changes, show full header and cell text without elision, and provide horizontal scrolling when needed.
 
 ### Navigation
 

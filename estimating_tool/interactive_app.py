@@ -445,6 +445,7 @@ class EstimatorMainWindow(QMainWindow):
         self._updating_review = False
         self._estimate_stale = True
         self._estimate_result = EstimateResult((), None, False)
+        self._calculated_project_ids: set[str] = set()
         self._analysis_thread: QThread | None = None
         self._analysis_worker: AnalysisWorker | None = None
         self._cancel_event: threading.Event | None = None
@@ -602,7 +603,7 @@ class EstimatorMainWindow(QMainWindow):
         self.add_measurement_button = QPushButton("Enter Measurement")
         self.confirm_measurement_button = QPushButton("Confirm Selected")
         self.exclude_measurement_button = QPushButton("Exclude Selected")
-        self.recalculate_button = QPushButton("Recalculate")
+        self.recalculate_button = QPushButton("Calculate")
         self.recalculate_button.setObjectName("primaryButton")
         for button in (
             self.add_measurement_button,
@@ -887,6 +888,7 @@ class EstimatorMainWindow(QMainWindow):
         self.finalize_button.setEnabled(False)
         self.export_csv_button.setEnabled(False)
         self.export_pdf_button.setEnabled(False)
+        self._update_calculate_button_label()
         self._update_estimate_action_hint()
         self._update_project_status()
 
@@ -1386,6 +1388,8 @@ class EstimatorMainWindow(QMainWindow):
             result = build_estimate(measurements)
             self._set_recalculation_progress(85, "Saving estimate")
             self.store.save_estimate(project_id, result.as_records())
+            self._calculated_project_ids.add(project_id)
+            self._update_calculate_button_label()
             self._estimate_result = result
             self._estimate_stale = False
             self._render_estimate(result)
@@ -1419,6 +1423,9 @@ class EstimatorMainWindow(QMainWindow):
         ):
             self._show_error("Saved estimate data has an unexpected format.")
             records = []
+        if records and self.current_project_id is not None:
+            self._calculated_project_ids.add(self.current_project_id)
+        self._update_calculate_button_label()
         self._estimate_stale = not bool(records)
         measurements = (
             self.store.list_measurements(self.current_project_id)
@@ -1543,6 +1550,12 @@ class EstimatorMainWindow(QMainWindow):
                 "finalizing. PDF and CSV exports require a finalized estimate."
             )
         self.estimate_action_hint.setText(message)
+
+    def _update_calculate_button_label(self) -> None:
+        has_calculated = self.current_project_id in self._calculated_project_ids
+        self.recalculate_button.setText(
+            "Recalculate" if has_calculated else "Calculate"
+        )
 
     def finalize_estimate(self) -> None:
         project_id = self._require_project()

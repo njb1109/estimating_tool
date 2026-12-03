@@ -352,3 +352,16 @@
 
 **Summary of response:** Reproduced the likely wall-input blocker: adding wall height starts a sheathing line that remains incomplete without footprint and sheet dimensions, so finalization and exports stay disabled. Added always-visible action guidance, distinct disabled-button styling, and a regression test; all 46 tests pass.
 **Files changed:** estimating_tool/interactive_app.py, spec.md, tests/test_app_interactions.py, prompt-logs/rykalama.md
+
+## 2026-12-02 21:55 (local time)
+**Prompt:**
+> <current_datetime>2026-12-02T21:55:03.962-07:00</current_datetime>
+>
+> Can we make it so that the "recalculate" button on the measurment estimation section of the app just says calculate the first time. Then you go back to adjust something it says "recalculate" after. Also, make sure you update this in spec.md. Also, if anything (like any prompt from me or my group hasn't been updated to spec.md) please do that too.
+>
+> <tagged_files>
+> * c:\Users\rykal\OneDrive - Brigham Young University\Desktop\CCE 270\cce270\estimating_tool\spec.md (553 lines)
+> </tagged_files>
+
+**Summary of response:** Made the Review action read Calculate until a calculation succeeds for that project, then Recalculate after edits and when switching projects. Cross-checked the group prompt logs and documented the missed table-sizing and prepared-page sizing requirements, plus this button behavior, in spec.md.
+**Files changed:** estimating_tool/interactive_app.py, spec.md, tests/test_app_interactions.py, prompt-logs/rykalama.md

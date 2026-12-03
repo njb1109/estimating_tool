@@ -1,4 +1,4 @@
-"""Local SQLite storage for estimator projects, plans, and reviewed inputs."""
+"""Local SQLite storage for estimator projects, plans, and measurements."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
+
+from estimating_tool.plan_validation import validate_plan_file
 
 
 class ProjectStore:
@@ -61,12 +63,48 @@ class ProjectStore:
                     source_page INTEGER,
                     source_path TEXT,
                     evidence TEXT NOT NULL,
-                    confidence TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    model_version TEXT NOT NULL
+                    status TEXT NOT NULL
                 );
                 """
             )
+            columns = {
+                str(row["name"])
+                for row in connection.execute("PRAGMA table_info(measurements)")
+            }
+            if {"confidence", "model_version"} & columns:
+                connection.execute(
+                    """
+                    CREATE TABLE measurements_without_model_metadata (
+                        id TEXT PRIMARY KEY,
+                        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                        name TEXT NOT NULL,
+                        value TEXT NOT NULL,
+                        unit TEXT NOT NULL,
+                        source_page INTEGER,
+                        source_path TEXT,
+                        evidence TEXT NOT NULL,
+                        status TEXT NOT NULL
+                    )
+                    """
+                )
+                connection.execute(
+                    """
+                    INSERT INTO measurements_without_model_metadata (
+                        id, project_id, name, value, unit, source_page,
+                        source_path, evidence, status
+                    )
+                    SELECT id, project_id, name, value, unit, source_page,
+                           source_path, evidence, status
+                    FROM measurements
+                    """
+                )
+                connection.execute("DROP TABLE measurements")
+                connection.execute(
+                    """
+                    ALTER TABLE measurements_without_model_metadata
+                    RENAME TO measurements
+                    """
+                )
 
     @staticmethod
     def _now() -> str:
@@ -107,12 +145,13 @@ class ProjectStore:
     def project_dir(self, project_id: str) -> Path:
         return self.projects_dir / project_id
 
-    def prepared_pages_dir(self, project_id: str) -> Path:
-        return self.project_dir(project_id) / "prepared_pages"
+    def selected_pages_dir(self, project_id: str) -> Path:
+        return self.project_dir(project_id) / "selected_pages_for_claude"
 
     def add_plan(self, project_id: str, source: Path) -> dict[str, object]:
         if not source.is_file():
             raise FileNotFoundError(f"Plan file does not exist: {source}")
+        validate_plan_file(source)
         plan_id = uuid4().hex
         plan_dir = self.project_dir(project_id) / "plans"
         plan_dir.mkdir(parents=True, exist_ok=True)
@@ -187,9 +226,7 @@ class ProjectStore:
         source_page: int | None,
         source_path: str | None,
         evidence: str,
-        confidence: str,
         status: str,
-        model_version: str = "",
     ) -> str:
         measurement_id = uuid4().hex
         with self._connect() as connection:
@@ -197,8 +234,8 @@ class ProjectStore:
                 """
                 INSERT INTO measurements (
                     id, project_id, name, value, unit, source_page, source_path,
-                    evidence, confidence, status, model_version
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    evidence, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     measurement_id,
@@ -209,9 +246,7 @@ class ProjectStore:
                     source_page,
                     source_path,
                     evidence,
-                    confidence,
                     status,
-                    model_version,
                 ),
             )
             connection.execute(
@@ -231,7 +266,7 @@ class ProjectStore:
     def update_measurement(self, measurement_id: str, **fields: object) -> None:
         allowed = {
             "name", "value", "unit", "source_page", "source_path",
-            "evidence", "confidence", "status",
+            "evidence", "status",
         }
         updates = {key: value for key, value in fields.items() if key in allowed}
         if not updates:

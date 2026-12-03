@@ -1,7 +1,5 @@
 import os
 import tempfile
-import threading
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -19,13 +17,11 @@ from PySide6.QtTest import QTest
 
 from estimating_tool.app import EstimatorMainWindow
 from estimating_tool.interactive_app import (
-    AnalysisWorker,
     MeasurementDialog,
     PageSelectionDialog,
 )
-from estimating_tool.model_adapter import LocalModelTimeoutError
-from estimating_tool.observations import CandidateObservation, ObservationType, Unit
-from estimating_tool.plan_preprocessing import PreparedPage, PreprocessingResult
+from estimating_tool.plan_preprocessing import PreparedPage
+from PIL import Image
 
 
 class AppInteractionTests(unittest.TestCase):
@@ -103,9 +99,9 @@ class AppInteractionTests(unittest.TestCase):
 
         self.assertEqual(dialog.selected_pages(), (pages[1],))
         self.assertTrue(dialog._accept_button.isEnabled())
-        self.assertEqual(dialog._accept_button.text(), "Analyze Selected Pages")
+        self.assertEqual(dialog._accept_button.text(), "Prepare Selected Pages")
 
-    def test_page_row_clicks_toggle_multiple_pages_until_analysis_is_started(self) -> None:
+    def test_page_row_clicks_toggle_multiple_pages(self) -> None:
         pages = (
             PreparedPage(Path("plans.pdf"), 1, Path("page1.png"), 100, 100),
             PreparedPage(Path("plans.pdf"), 2, Path("page2.png"), 100, 100),
@@ -142,140 +138,65 @@ class AppInteractionTests(unittest.TestCase):
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
         self.assertFalse(dialog.isVisible())
 
-    def test_analysis_worker_analyzes_only_selected_pages(self) -> None:
-        pages = (
-            PreparedPage(Path("plans.pdf"), 1, Path("page1.png"), 100, 100),
-            PreparedPage(Path("plans.pdf"), 2, Path("page2.png"), 100, 100),
+    def test_declining_page_handoff_copies_nothing_and_does_not_open_claude(self) -> None:
+        self._create_project()
+        image_path = Path(self.temporary_directory.name) / "prepared.png"
+        image_path.write_bytes(b"prepared page")
+        page = PreparedPage(
+            Path("plans.pdf"), 4, image_path, 100, 100
         )
-        analyzed_pages: list[PreparedPage] = []
-
-        class FakeAdapter:
-            def analyze_page(self, page: PreparedPage) -> tuple[()]:
-                analyzed_pages.append(page)
-                return ()
-
-        adapter = FakeAdapter()
-        worker = AnalysisWorker(
-            [Path("plans.pdf")],
-            Path("prepared"),
-            threading.Event(),
-        )
-        results: list[object] = []
-        worker.pages_prepared.connect(
-            lambda _: worker.set_selected_pages((pages[1],))
-        )
-        worker.completed.connect(results.append)
 
         with (
             patch(
-                "estimating_tool.interactive_app.prepare_plan_pages",
-                return_value=PreprocessingResult(pages, ()),
+                "estimating_tool.interactive_app.QMessageBox.question",
+                return_value=QMessageBox.StandardButton.No,
             ),
-            patch("estimating_tool.interactive_app.Qwen3VLRuntime"),
-            patch(
-                "estimating_tool.interactive_app.LocalModelAdapter",
-                return_value=adapter,
-            ),
+            patch("estimating_tool.interactive_app.QDesktopServices.openUrl") as open_url,
         ):
-            worker.run()
+            self.window._prepare_selected_pages_for_claude((page,))
 
-        self.assertEqual(analyzed_pages, [pages[1]])
-        self.assertEqual(len(results), 1)
-
-    def test_timed_out_page_keeps_successful_results_and_app_running(self) -> None:
-        project_id = self._create_project()
-        source = Path(self.temporary_directory.name) / "plans.pdf"
-        source.write_bytes(b"placeholder PDF")
-        plan = self.window.store.add_plan(project_id, source)
-        stored_source = Path(str(plan["path"]))
-        pages = (
-            PreparedPage(stored_source, 1, Path("page1.png"), 100, 100),
-            PreparedPage(stored_source, 2, Path("page2.png"), 100, 100),
+        self.assertFalse(
+            self.window.store.selected_pages_dir(
+                str(self.window.current_project_id)
+            ).exists()
         )
-        candidate = CandidateObservation(
-            observation_type=ObservationType.DIMENSION,
-            value=20,
-            unit=Unit.FEET,
-            source_page=1,
-            source_region=None,
-            confidence=0.8,
-            evidence_note="Visible dimension label.",
-            model_version="fake-local-model",
+        open_url.assert_not_called()
+        self.assertIn("declined", self.window.processing_status.text().lower())
+
+    def test_approved_page_handoff_copies_only_selected_pages(self) -> None:
+        self._create_project()
+        first_image = Path(self.temporary_directory.name) / "first.png"
+        first_image.write_bytes(b"first page")
+        selected_page = PreparedPage(
+            Path("plans.pdf"), 4, first_image, 100, 100
         )
-
-        class FakeAdapter:
-            def analyze_page(
-                self,
-                page: PreparedPage,
-            ) -> tuple[CandidateObservation, ...]:
-                if page.source_page == 2:
-                    raise LocalModelTimeoutError("Local vision processing timed out.")
-                return (candidate,)
-
-        class FakeSelectionDialog:
-            def __init__(self, *_: object) -> None:
-                pass
-
-            def exec(self) -> QDialog.DialogCode:
-                return QDialog.DialogCode.Accepted
-
-            def selected_pages(self) -> tuple[PreparedPage, ...]:
-                return pages
 
         with (
             patch(
-                "estimating_tool.interactive_app.prepare_plan_pages",
-                return_value=PreprocessingResult(pages, ()),
-            ),
-            patch("estimating_tool.interactive_app.Qwen3VLRuntime"),
+                "estimating_tool.interactive_app.QMessageBox.question",
+                return_value=QMessageBox.StandardButton.Yes,
+            ) as confirm,
             patch(
-                "estimating_tool.interactive_app.LocalModelAdapter",
-                return_value=FakeAdapter(),
-            ),
-            patch(
-                "estimating_tool.interactive_app.PageSelectionDialog",
-                side_effect=FakeSelectionDialog,
-            ),
-            patch.object(self.window, "_show_warning") as show_warning,
+                "estimating_tool.interactive_app.QDesktopServices.openUrl",
+                return_value=True,
+            ) as open_url,
+            patch.object(self.window, "_show_info") as show_info,
         ):
-            self.window.start_processing()
-            deadline = time.monotonic() + 10
-            while self.window._analysis_thread is not None and time.monotonic() < deadline:
-                self.app.processEvents()
-                time.sleep(0.01)
+            self.window._prepare_selected_pages_for_claude((selected_page,))
 
-        self.assertIsNone(self.window._analysis_thread)
-        self.assertTrue(self.window.process_plans_button.isEnabled())
+        output_dir = self.window.store.selected_pages_dir(
+            str(self.window.current_project_id)
+        )
+        copied_pages = list(output_dir.rglob("*.png"))
+        self.assertEqual(len(copied_pages), 1)
+        self.assertEqual(copied_pages[0].read_bytes(), b"first page")
+        self.assertIn("page 4", confirm.call_args.args[2].lower())
+        self.assertNotIn("page 5", confirm.call_args.args[2].lower())
         self.assertEqual(
-            [
-                (record["name"], record["value"], record["source_page"])
-                for record in self.window.store.list_measurements(project_id)
-            ],
-            [("Dimension", "20", 1)],
+            open_url.call_args.args[0].toString(),
+            "https://claude.ai/new",
         )
-        self.assertIn("page 2", show_warning.call_args.args[1])
-
-    def test_cancelling_page_selection_skips_model_inference(self) -> None:
-        pages = (
-            PreparedPage(Path("plans.pdf"), 1, Path("page1.png"), 100, 100),
-        )
-        worker = AnalysisWorker(
-            [Path("plans.pdf")],
-            Path("prepared"),
-            threading.Event(),
-        )
-        worker.pages_prepared.connect(lambda _: worker.set_selected_pages(()))
-
-        with (
-            patch(
-                "estimating_tool.interactive_app.prepare_plan_pages",
-                return_value=PreprocessingResult(pages, ()),
-            ),
-            patch("estimating_tool.interactive_app.LocalModelAdapter") as adapter,
-        ):
-            worker.run()
-
-        adapter.assert_not_called()
+        self.assertIn("manually attach", show_info.call_args.args[0])
 
     def test_buttons_create_edit_recalculate_finalize_and_export(self) -> None:
         project_id = self._create_project()
@@ -418,7 +339,6 @@ class AppInteractionTests(unittest.TestCase):
                 source_page=None,
                 source_path=None,
                 evidence="Entered by estimator.",
-                confidence="Manual",
                 status="Confirmed",
             )
 
@@ -465,7 +385,6 @@ class AppInteractionTests(unittest.TestCase):
             source_page=None,
             source_path=None,
             evidence="Dimension label visible.",
-            confidence="Uncalibrated",
             status="Needs confirmation",
         )
         self.window._refresh_review_table()
@@ -498,7 +417,6 @@ class AppInteractionTests(unittest.TestCase):
                 source_page=None,
                 source_path=None,
                 evidence="Entered by estimator.",
-                confidence="Manual",
                 status="Confirmed",
             )
 
@@ -531,7 +449,6 @@ class AppInteractionTests(unittest.TestCase):
             source_page=None,
             source_path=None,
             evidence="Dimension entered by estimator.",
-            confidence="Manual",
             status="Needs confirmation",
         )
         self.window._refresh_review_table()
@@ -567,7 +484,6 @@ class AppInteractionTests(unittest.TestCase):
                 source_page=None,
                 source_path=None,
                 evidence="Entered by estimator.",
-                confidence="Manual",
                 status="Confirmed",
             )
 
@@ -619,7 +535,7 @@ class AppInteractionTests(unittest.TestCase):
     def test_plan_upload_and_remove_buttons_update_local_project(self) -> None:
         project_id = self._create_project()
         source = Path(self.temporary_directory.name) / "sheet.png"
-        source.write_bytes(b"not an image")
+        Image.new("RGB", (10, 10), color="white").save(source)
 
         with patch(
             "estimating_tool.interactive_app.QFileDialog.getOpenFileNames",
@@ -628,18 +544,27 @@ class AppInteractionTests(unittest.TestCase):
             self.window.add_files_button.click()
         plans = self.window.store.list_plans(project_id)
         self.assertEqual(len(plans), 1)
-        with patch.object(self.window, "_show_warning"):
-            self.window.process_plans_button.click()
-            deadline = time.monotonic() + 10
-            while self.window._analysis_thread is not None and time.monotonic() < deadline:
-                self.app.processEvents()
-                time.sleep(0.01)
-        self.assertIsNone(self.window._analysis_thread)
-        self.assertIn("failed", self.window.processing_status.text().lower())
 
         self.window.plan_list.setCurrentRow(0)
         self.window.remove_plan_button.click()
         self.assertEqual(self.window.store.list_plans(project_id), [])
+
+    def test_corrupt_plan_is_rejected_without_storing_it(self) -> None:
+        project_id = self._create_project()
+        source = Path(self.temporary_directory.name) / "corrupt.png"
+        source.write_bytes(b"not an image")
+
+        with (
+            patch(
+                "estimating_tool.interactive_app.QFileDialog.getOpenFileNames",
+                return_value=([str(source)], ""),
+            ),
+            patch.object(self.window, "_show_error") as show_error,
+        ):
+            self.window.add_files_button.click()
+
+        self.assertEqual(self.window.store.list_plans(project_id), [])
+        self.assertIn("Could not read image", show_error.call_args.args[0])
 
 
 if __name__ == "__main__":

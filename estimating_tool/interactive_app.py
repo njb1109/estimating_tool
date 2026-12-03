@@ -5,12 +5,23 @@ from __future__ import annotations
 import csv
 import html
 import json
+import shutil
 import sqlite3
+import tempfile
 import threading
 from pathlib import Path
-from typing import Mapping, Sequence, TypedDict
+from typing import Mapping, Sequence
+from uuid import uuid4
 
-from PySide6.QtCore import QObject, QSettings, Qt, QThread, QUrl, Signal, QStandardPaths
+from PySide6.QtCore import (
+    QObject,
+    QSettings,
+    QStandardPaths,
+    QThread,
+    Qt,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import QColor, QDesktopServices, QMouseEvent, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
@@ -45,22 +56,12 @@ from PySide6.QtWidgets import (
 )
 
 from estimating_tool.estimates import EstimateResult, build_estimate
-from estimating_tool.model_adapter import (
-    DEFAULT_LOCAL_MODEL_TIMEOUT_SECONDS,
-    LocalModelAdapter,
-    LocalModelTimeoutError,
-    LocalModelUnavailableError,
-    ModelOutputValidationError,
-    PreparedPageUnavailableError,
-)
-from estimating_tool.observations import CandidateObservation
 from estimating_tool.plan_preprocessing import (
-    PageFailure,
     PreparedPage,
+    PreprocessingResult,
     prepare_plan_pages,
 )
 from estimating_tool.project_store import ProjectStore
-from estimating_tool.qwen_runtime import Qwen3VLRuntime
 
 
 _MEASUREMENT_FIELDS = (
@@ -92,13 +93,34 @@ _ESTIMATE_EXPORT_FIELDS = (
 )
 
 
-class _PlanProcessingResult(TypedDict):
-    pages: tuple[PreparedPage, ...]
-    candidates: tuple[tuple[CandidateObservation, Path], ...]
-    failures: tuple[PageFailure, ...]
-    error: str
-    cancelled: bool
-    selection_cancelled: bool
+class PageSelectionListWidget(QListWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self._pressed_row: int | None = None
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        item = self.itemAt(event.position().toPoint())
+        if event.button() == Qt.MouseButton.LeftButton and item is not None:
+            self._pressed_row = self.row(item)
+            event.accept()
+            return
+        self._pressed_row = None
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        pressed_row = self._pressed_row
+        self._pressed_row = None
+        if event.button() == Qt.MouseButton.LeftButton and pressed_row is not None:
+            item = self.itemAt(event.position().toPoint())
+            if item is not None and self.row(item) == pressed_row:
+                item.setCheckState(
+                    Qt.CheckState.Unchecked
+                    if item.checkState() == Qt.CheckState.Checked
+                    else Qt.CheckState.Checked
+                )
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
 
 class SectionHeader(QFrame):
@@ -197,47 +219,16 @@ class MeasurementDialog(QDialog):
         self.page.setValue(1 if self.source.itemData(index) else 0)
 
 
-class PageSelectionListWidget(QListWidget):
-    def __init__(self) -> None:
-        super().__init__()
-        self._pressed_row: int | None = None
-
-    def mousePressEvent(self, event: QMouseEvent) -> None:
-        item = self.itemAt(event.position().toPoint())
-        if event.button() == Qt.MouseButton.LeftButton and item is not None:
-            self._pressed_row = self.row(item)
-            event.accept()
-            return
-        self._pressed_row = None
-        super().mousePressEvent(event)
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        pressed_row = self._pressed_row
-        self._pressed_row = None
-        if event.button() == Qt.MouseButton.LeftButton and pressed_row is not None:
-            item = self.itemAt(event.position().toPoint())
-            if item is not None and self.row(item) == pressed_row:
-                item.setCheckState(
-                    Qt.CheckState.Unchecked
-                    if item.checkState() == Qt.CheckState.Checked
-                    else Qt.CheckState.Checked
-                )
-            event.accept()
-            return
-        super().mouseReleaseEvent(event)
-
-
 class PageSelectionDialog(QDialog):
     def __init__(self, parent: QWidget, pages: Sequence[PreparedPage]) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Select Plan Pages")
+        self.setWindowTitle("Select Plan Pages for Claude.ai")
         self.resize(620, 420)
 
         layout = QVBoxLayout(self)
         instructions = QLabel(
-            "Click one or more pages to select them. Click a selected page again "
-            "to remove it. Choose Analyze Selected Pages to begin; unselected "
-            "pages will be skipped."
+            "Select only the plan pages you want to prepare for manual upload to "
+            "Claude.ai. No pages are sent by this application."
         )
         instructions.setWordWrap(True)
         layout.addWidget(instructions)
@@ -264,7 +255,7 @@ class PageSelectionDialog(QDialog):
         )
         if self._accept_button is None:
             raise RuntimeError("The page-selection dialog has no accept button.")
-        self._accept_button.setText("Analyze Selected Pages")
+        self._accept_button.setText("Prepare Selected Pages")
         self._accept_button.setEnabled(False)
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)
@@ -281,161 +272,28 @@ class PageSelectionDialog(QDialog):
         self._accept_button.setEnabled(bool(self.selected_pages()))
 
 
-class AnalysisWorker(QObject):
+class PagePreparationWorker(QObject):
     progress = Signal(int, str)
-    pages_prepared = Signal(object)
     completed = Signal(object)
 
     def __init__(
         self,
         sources: Sequence[Path],
-        prepared_dir: Path,
-        cancel_event: threading.Event,
+        output_dir: Path,
     ) -> None:
         super().__init__()
         self.sources = tuple(sources)
-        self.prepared_dir = prepared_dir
-        self.cancel_event = cancel_event
-        self._page_selection_ready = threading.Event()
-        self._selected_pages: tuple[PreparedPage, ...] = ()
-
-    def set_selected_pages(self, pages: Sequence[PreparedPage]) -> None:
-        self._selected_pages = tuple(pages)
-        self._page_selection_ready.set()
+        self.output_dir = output_dir
 
     def run(self) -> None:
+        self.progress.emit(10, "Preparing plan pages locally")
         try:
-            prepared = prepare_plan_pages(self.sources, self.prepared_dir)
+            result = prepare_plan_pages(self.sources, self.output_dir)
         except OSError as error:
-            self.completed.emit(
-                {
-                    "pages": (),
-                    "candidates": (),
-                    "failures": (),
-                    "error": f"Could not prepare local plan pages: {error}",
-                    "cancelled": False,
-                    "selection_cancelled": False,
-                }
-            )
+            self.completed.emit(error)
             return
-        failures = list(prepared.failures)
-        if self.cancel_event.is_set():
-            self.completed.emit(
-                {
-                    "pages": prepared.pages,
-                    "candidates": (),
-                    "failures": tuple(failures),
-                    "error": "",
-                    "cancelled": True,
-                    "selection_cancelled": False,
-                }
-            )
-            return
-        if not prepared.pages:
-            self.completed.emit(
-                {
-                    "pages": (),
-                    "candidates": (),
-                    "failures": tuple(failures),
-                    "error": "No readable plan pages were found.",
-                    "cancelled": False,
-                    "selection_cancelled": False,
-                }
-            )
-            return
-
-        self.pages_prepared.emit(prepared.pages)
-        while not self._page_selection_ready.wait(0.1):
-            if self.cancel_event.is_set():
-                break
-        if self.cancel_event.is_set():
-            self.completed.emit(
-                {
-                    "pages": prepared.pages,
-                    "candidates": (),
-                    "failures": tuple(failures),
-                    "error": "",
-                    "cancelled": True,
-                    "selection_cancelled": False,
-                }
-            )
-            return
-        selected_pages = tuple(
-            page for page in self._selected_pages if page in prepared.pages
-        )
-        if not selected_pages:
-            self.completed.emit(
-                {
-                    "pages": prepared.pages,
-                    "candidates": (),
-                    "failures": tuple(failures),
-                    "error": "",
-                    "cancelled": True,
-                    "selection_cancelled": True,
-                }
-            )
-            return
-
-        try:
-            adapter = LocalModelAdapter(
-                Qwen3VLRuntime(),
-                timeout_seconds=DEFAULT_LOCAL_MODEL_TIMEOUT_SECONDS,
-            )
-        except LocalModelUnavailableError as error:
-            self.completed.emit(
-                {
-                    "pages": prepared.pages,
-                    "candidates": (),
-                    "failures": tuple(failures),
-                    "error": str(error),
-                    "cancelled": False,
-                    "selection_cancelled": False,
-                }
-            )
-            return
-
-        candidates: list[tuple[CandidateObservation, Path]] = []
-        cancelled = False
-        page_count = len(selected_pages)
-        for index, page in enumerate(selected_pages):
-            if self.cancel_event.is_set():
-                cancelled = True
-                break
-            try:
-                candidates.extend(
-                    (candidate, page.source_path)
-                    for candidate in adapter.analyze_page(page)
-                )
-            except (
-                LocalModelTimeoutError,
-                ModelOutputValidationError,
-                PreparedPageUnavailableError,
-                OSError,
-                RuntimeError,
-                ValueError,
-            ) as error:
-                failures.append(
-                    PageFailure(
-                        page.source_path,
-                        page.source_page,
-                        str(error),
-                    )
-                )
-            self.progress.emit(
-                int((index + 1) * 100 / page_count),
-                "Analyzing plan pages locally",
-            )
-
-        self.completed.emit(
-            {
-                "pages": selected_pages,
-                "candidates": tuple(candidates),
-                "failures": tuple(failures),
-                "error": "",
-                "cancelled": cancelled or self.cancel_event.is_set(),
-                "selection_cancelled": False,
-            }
-        )
+        self.progress.emit(90, "Waiting for page selection")
+        self.completed.emit(result)
 
 
 class EstimatorMainWindow(QMainWindow):
@@ -450,9 +308,10 @@ class EstimatorMainWindow(QMainWindow):
         self._estimate_stale = True
         self._estimate_result = EstimateResult((), None, False)
         self._calculated_project_ids: set[str] = set()
-        self._analysis_thread: QThread | None = None
-        self._analysis_worker: AnalysisWorker | None = None
+        self._preparation_thread: QThread | None = None
+        self._preparation_worker: PagePreparationWorker | None = None
         self._cancel_event: threading.Event | None = None
+        self._preparation_temp_dir: tempfile.TemporaryDirectory[str] | None = None
         self._build_interface()
         self._connect_actions()
         theme = self.settings.value("theme", "light")
@@ -556,7 +415,7 @@ class EstimatorMainWindow(QMainWindow):
 
     def _build_upload_page(self) -> None:
         self.upload_page = MainScreen(
-            "Plan Upload", "Import plans and prepare pages for local processing."
+            "Plan Upload", "Import plans, then enter confirmed measurements in Review."
         )
         self.add_files_button = QPushButton("Add PDF or PNG/JPEG Files")
         self.add_files_button.setObjectName("primaryButton")
@@ -582,16 +441,23 @@ class EstimatorMainWindow(QMainWindow):
         plan_actions.addStretch()
         file_layout.addLayout(plan_actions)
         self.upload_page.content_layout.addWidget(file_row)
-
+        instructions = QLabel(
+            "Select plan pages to prepare for manual upload to Claude.ai. The app "
+            "will ask permission first; you will sign in and attach the selected "
+            "page images yourself. Measurements must be entered manually in Review."
+        )
+        instructions.setWordWrap(True)
+        instructions.setObjectName("supportingText")
+        self.upload_page.content_layout.addWidget(instructions)
         processing_actions = QHBoxLayout()
-        self.process_plans_button = QPushButton("Process Plans Locally")
+        self.process_plans_button = QPushButton("Prepare Pages for Claude.ai")
         self.process_plans_button.setObjectName("primaryButton")
-        self.cancel_processing_button = QPushButton("Cancel Processing")
+        self.cancel_processing_button = QPushButton("Cancel Preparation")
         self.cancel_processing_button.setEnabled(False)
         processing_actions.addWidget(self.process_plans_button)
         processing_actions.addWidget(self.cancel_processing_button)
         self.upload_page.content_layout.addLayout(processing_actions)
-        self.processing_status = QLabel("Ready to process")
+        self.processing_status = QLabel("Ready to prepare selected pages")
         self.processing_progress = QProgressBar()
         self.processing_progress.setRange(0, 100)
         self.processing_progress.setValue(0)
@@ -601,7 +467,7 @@ class EstimatorMainWindow(QMainWindow):
 
     def _build_review_page(self) -> None:
         self.review_page = MainScreen(
-            "Measurement Review", "Review candidates and confirm inputs before estimating."
+            "Measurement Review", "Enter plan measurements and confirm inputs before estimating."
         )
         controls = QHBoxLayout()
         self.add_measurement_button = QPushButton("Enter Measurement")
@@ -619,16 +485,15 @@ class EstimatorMainWindow(QMainWindow):
         controls.addWidget(self.recalculate_button)
         self.review_page.content_layout.addLayout(controls)
 
-        self.review_table = QTableWidget(0, 7)
+        self.review_table = QTableWidget(0, 6)
         self.review_table.setHorizontalHeaderLabels(
             [
                 "Measurement",
                 "Value",
                 "Unit",
                 "Source Page",
-                "Confidence / Evidence",
+                "Evidence / Note",
                 "Status",
-                "Model",
             ]
         )
         self.review_table.setObjectName("dataTable")
@@ -746,8 +611,8 @@ class EstimatorMainWindow(QMainWindow):
         self.remove_plan_button.clicked.connect(self.remove_selected_plans)
         self.move_plan_up_button.clicked.connect(lambda: self.move_selected_plan(-1))
         self.move_plan_down_button.clicked.connect(lambda: self.move_selected_plan(1))
-        self.process_plans_button.clicked.connect(self.start_processing)
-        self.cancel_processing_button.clicked.connect(self.cancel_processing)
+        self.process_plans_button.clicked.connect(self.start_page_preparation)
+        self.cancel_processing_button.clicked.connect(self.cancel_page_preparation)
         self.add_measurement_button.clicked.connect(self.enter_measurement)
         self.confirm_measurement_button.clicked.connect(self.confirm_selected_measurements)
         self.exclude_measurement_button.clicked.connect(self.exclude_selected_measurements)
@@ -791,7 +656,7 @@ class EstimatorMainWindow(QMainWindow):
 
     def _project_selection_changed(self) -> None:
         selected = bool(self.recent_projects.selectionModel().selectedRows())
-        can_open_or_delete = selected and self._analysis_thread is None
+        can_open_or_delete = selected and self._preparation_thread is None
         self.open_project_button.setEnabled(can_open_or_delete)
         self.delete_project_button.setEnabled(can_open_or_delete)
         effect = self.open_project_button.graphicsEffect()
@@ -824,6 +689,8 @@ class EstimatorMainWindow(QMainWindow):
         try:
             project = self.store.get_project(project_id)
             self.current_project_id = project_id
+            self.processing_progress.setValue(0)
+            self.processing_status.setText("Ready to prepare selected pages")
             self.settings.setValue("last_project_id", project_id)
             self._refresh_plan_list()
             self._refresh_review_table()
@@ -953,7 +820,7 @@ class EstimatorMainWindow(QMainWindow):
                 continue
             try:
                 self.store.add_plan(project_id, source)
-            except (OSError, sqlite3.Error, KeyError) as error:
+            except (OSError, sqlite3.Error, KeyError, ValueError) as error:
                 failures.append(f"{source.name}: {error}")
         self._refresh_plan_list()
         self._invalidate_estimate()
@@ -1003,34 +870,41 @@ class EstimatorMainWindow(QMainWindow):
         except sqlite3.Error as error:
             self._show_error(f"Could not reorder plan files: {error}")
 
-    def start_processing(self) -> None:
+    def start_page_preparation(self) -> None:
         project_id = self._require_project()
-        if project_id is None:
+        if project_id is None or self._preparation_thread is not None:
             return
-        if self._analysis_thread is not None:
+        try:
+            plans = self.store.list_plans(project_id)
+        except sqlite3.Error as error:
+            self._show_error(f"Could not load plan files: {error}")
             return
-        plans = self.store.list_plans(project_id)
         if not plans:
-            self._show_info("Add a PDF, PNG, or JPEG plan before processing.")
+            self._show_info("Add a PDF, PNG, or JPEG plan before selecting pages.")
             return
 
         self._cancel_event = threading.Event()
+        try:
+            self._preparation_temp_dir = tempfile.TemporaryDirectory(
+                prefix="estimator-claude-pages-"
+            )
+        except OSError as error:
+            self._cancel_event = None
+            self._show_error(f"Could not create temporary plan workspace: {error}")
+            return
         thread = QThread(self)
-        worker = AnalysisWorker(
+        worker = PagePreparationWorker(
             [Path(str(plan["path"])) for plan in plans],
-            self.store.prepared_pages_dir(project_id),
-            self._cancel_event,
+            Path(self._preparation_temp_dir.name),
         )
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
         worker.progress.connect(self._update_processing_progress)
-        worker.pages_prepared.connect(self._select_pages_for_processing)
-        worker.completed.connect(self._finish_processing)
-        worker.completed.connect(thread.quit)
+        worker.completed.connect(self._finish_page_preparation)
         thread.finished.connect(worker.deleteLater)
-        thread.finished.connect(self._analysis_finished)
-        self._analysis_thread = thread
-        self._analysis_worker = worker
+        thread.finished.connect(self._page_preparation_finished)
+        self._preparation_thread = thread
+        self._preparation_worker = worker
         for button in (
             self.create_project_button,
             self.open_project_button,
@@ -1044,126 +918,183 @@ class EstimatorMainWindow(QMainWindow):
             button.setEnabled(False)
         self.cancel_processing_button.setEnabled(True)
         self.processing_progress.setValue(0)
-        self.processing_status.setText("Preparing plan pages for your selection")
+        self.processing_status.setText("Preparing plan pages locally")
         thread.start()
-
-    def _select_pages_for_processing(
-        self,
-        pages: tuple[PreparedPage, ...],
-    ) -> None:
-        worker = self._analysis_worker
-        if worker is None:
-            if self._cancel_event is not None:
-                self._cancel_event.set()
-            self._show_error("Page selection is unavailable; processing was cancelled.")
-            return
-
-        dialog = PageSelectionDialog(self, pages)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            selected_pages = dialog.selected_pages()
-            if selected_pages:
-                self.processing_progress.setValue(0)
-                self.processing_status.setText(
-                    f"Analyzing {len(selected_pages)} selected plan pages locally"
-                )
-            worker.set_selected_pages(selected_pages)
-        else:
-            worker.set_selected_pages(())
 
     def _update_processing_progress(self, progress: int, status: str) -> None:
         self.processing_progress.setValue(progress)
         self.processing_status.setText(status)
 
-    def cancel_processing(self) -> None:
+    def cancel_page_preparation(self) -> None:
         if self._cancel_event is None:
             return
         self._cancel_event.set()
         self.cancel_processing_button.setEnabled(False)
         self.processing_status.setText(
-            "Cancellation requested; waiting for the current page operation."
+            "Cancellation requested; waiting for page preparation to finish."
         )
 
-    def _finish_processing(self, result: _PlanProcessingResult) -> None:
+    def _finish_page_preparation(self, result: object) -> None:
+        try:
+            self._handle_page_preparation_result(result)
+        finally:
+            self._cleanup_preparation_temp()
+            if self._preparation_thread is not None:
+                self._preparation_thread.quit()
+
+    def _handle_page_preparation_result(self, result: object) -> None:
+        if self._cancel_event is not None and self._cancel_event.is_set():
+            self.processing_progress.setValue(0)
+            self.processing_status.setText(
+                "Page preparation cancelled. No pages were copied for upload."
+            )
+            self._cleanup_preparation_temp()
+            return
+        if isinstance(result, OSError):
+            self._show_error(f"Could not prepare plan pages: {result}")
+            self.processing_progress.setValue(100)
+            self.processing_status.setText("Page preparation failed")
+            self._cleanup_preparation_temp()
+            return
+        if not isinstance(result, PreprocessingResult):
+            self._show_error("Page preparation returned an unexpected result.")
+            self.processing_progress.setValue(100)
+            self.processing_status.setText("Page preparation failed")
+            self._cleanup_preparation_temp()
+            return
+        if result.failures:
+            messages = [
+                f"{failure.source_path.name}"
+                + (f", page {failure.source_page}" if failure.source_page else "")
+                + f": {failure.message}"
+                for failure in result.failures
+            ]
+            self._show_warning("Plan page preparation issues", "\n".join(messages))
+        if not result.pages:
+            self.processing_progress.setValue(100)
+            self.processing_status.setText("No readable plan pages are available")
+            self._cleanup_preparation_temp()
+            return
+
+        dialog = PageSelectionDialog(self, result.pages)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            self.processing_progress.setValue(0)
+            self.processing_status.setText(
+                "Page selection cancelled. No pages were copied for upload."
+            )
+            self._cleanup_preparation_temp()
+            return
+        selected_pages = dialog.selected_pages()
+        if not selected_pages:
+            self.processing_progress.setValue(0)
+            self.processing_status.setText(
+                "No pages selected. No pages were copied for upload."
+            )
+            self._cleanup_preparation_temp()
+            return
+
+        self._prepare_selected_pages_for_claude(selected_pages)
+        self._cleanup_preparation_temp()
+
+    def _prepare_selected_pages_for_claude(
+        self,
+        pages: Sequence[PreparedPage],
+    ) -> None:
         project_id = self.current_project_id
         if project_id is None:
+            self._show_error("Open a project before preparing pages.")
             return
-        candidates = result["candidates"]
-        saved_candidates = False
-        save_error: str | None = None
-        for candidate, source_path in candidates:
-            if not isinstance(candidate, CandidateObservation):
-                continue
-            unit = candidate.unit.value if candidate.unit is not None else ""
-            try:
-                self.store.add_measurement(
-                    project_id,
-                    name=candidate.observation_type.value.replace("_", " ").title(),
-                    value=str(candidate.value),
-                    unit=unit,
-                    source_page=candidate.source_page,
-                    source_path=str(source_path),
-                    evidence=candidate.evidence_note,
-                    confidence=f"{candidate.confidence:.0%} (uncalibrated)",
-                    status="Needs confirmation",
-                    model_version=candidate.model_version,
-                )
-                saved_candidates = True
-            except (OSError, sqlite3.Error, KeyError) as error:
-                save_error = str(error)
-                self.processing_status.setText(
-                    "Processing finished, but some results could not be saved."
-                )
-                break
-
-        failures = result["failures"]
-        messages = [
-            f"{failure.source_path.name}"
-            + (f", page {failure.source_page}" if failure.source_page else "")
-            + f": {failure.message}"
-            for failure in failures
-        ]
-        if result["cancelled"]:
+        page_list = "\n".join(
+            f"- {page.source_path.name}, page {page.source_page}" for page in pages
+        )
+        confirmation = (
+            f"Selected pages:\n{page_list}\n\n"
+            "Continue by creating local image copies and opening Claude.ai? "
+            "This application will not upload the files or read your Claude account. "
+            "You must sign in and manually attach these selected images in your browser. "
+            "Only attach them if you are authorized to share the plan content."
+        )
+        answer = QMessageBox.question(
+            self,
+            "Confirm Claude.ai Page Handoff",
+            confirmation,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
             self.processing_progress.setValue(0)
-            if result["selection_cancelled"]:
-                self.processing_status.setText(
-                    "Page selection cancelled. No plan pages were analyzed."
-                )
-            else:
-                self.processing_status.setText(
-                    "Processing cancelled. Existing project data was preserved."
-                )
-        elif result["error"]:
-            self.processing_progress.setValue(100)
             self.processing_status.setText(
-                "Plan processing failed. Manual measurement entry remains available."
+                "Claude.ai handoff declined. No selected pages were copied."
             )
-            self._show_warning(
-                "Plan processing failed",
-                f"{result['error']}\n\nYou can continue with manual measurement entry.",
-            )
-        elif messages:
-            self.processing_progress.setValue(100)
-            self.processing_status.setText("Processing completed with page errors")
-            self._show_warning("Plan processing issues", "\n".join(messages))
-        else:
-            self.processing_progress.setValue(100)
-            self.processing_status.setText(
-                f"Processing complete. {len(candidates)} candidate observations need review."
-            )
-        if save_error:
-            self.processing_progress.setValue(100)
-            self.processing_status.setText(
-                "Processing finished, but some observations were not saved."
-            )
-            self._show_error(f"Could not save a plan observation: {save_error}")
-        if saved_candidates:
-            self._refresh_review_table()
-            self._invalidate_estimate()
-        self.refresh_recent_projects()
+            return
 
-    def _analysis_finished(self) -> None:
-        self._analysis_thread = None
-        self._analysis_worker = None
+        output_dir = self.store.selected_pages_dir(project_id) / uuid4().hex
+        copied_paths: list[Path] = []
+        try:
+            output_dir.mkdir(parents=True, exist_ok=True)
+            for page in pages:
+                if not page.image_path.is_file():
+                    raise FileNotFoundError(
+                        f"Prepared page image is unavailable: {page.image_path}"
+                    )
+                destination = output_dir / (
+                    f"{page.source_path.stem}_page_{page.source_page}_"
+                    f"{uuid4().hex[:8]}.png"
+                )
+                copied_paths.append(destination)
+                shutil.copy2(page.image_path, destination)
+        except OSError as error:
+            cleanup_errors: list[str] = []
+            for path in copied_paths:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError as cleanup_error:
+                    cleanup_errors.append(f"{path.name}: {cleanup_error}")
+            try:
+                output_dir.rmdir()
+            except OSError as cleanup_error:
+                if output_dir.exists():
+                    cleanup_errors.append(f"{output_dir}: {cleanup_error}")
+            message = f"Could not prepare selected pages: {error}"
+            if cleanup_errors:
+                message += "\nCould not remove partial page copies:\n" + "\n".join(
+                    cleanup_errors
+                )
+            self._show_error(message)
+            self.processing_progress.setValue(100)
+            self.processing_status.setText("Selected page preparation failed")
+            return
+
+        if not QDesktopServices.openUrl(QUrl("https://claude.ai/new")):
+            self._show_error(
+                "Could not open Claude.ai in the external browser. "
+                f"The selected page images are still available at:\n{output_dir}"
+            )
+            self.processing_progress.setValue(100)
+            self.processing_status.setText(
+                "Selected pages are ready for manual upload"
+            )
+            return
+        self.processing_progress.setValue(100)
+        self.processing_status.setText(
+            "Selected pages are ready; sign in and attach them in Claude.ai"
+        )
+        self._show_info(
+            f"Prepared {len(copied_paths)} selected page images in:\n{output_dir}\n\n"
+            "Sign in to Claude.ai in the opened browser, then manually attach only "
+            "the selected files. Ask Claude to identify only visible measurements "
+            "and callouts. Verify its response and enter confirmed values in Review. "
+            "This application does not send files to Claude or receive Claude responses."
+        )
+
+    def _cleanup_preparation_temp(self) -> None:
+        if self._preparation_temp_dir is not None:
+            self._preparation_temp_dir.cleanup()
+            self._preparation_temp_dir = None
+
+    def _page_preparation_finished(self) -> None:
+        self._preparation_thread = None
+        self._preparation_worker = None
         self._cancel_event = None
         for button in (
             self.create_project_button,
@@ -1209,7 +1140,6 @@ class EstimatorMainWindow(QMainWindow):
                 source_page=page,
                 source_path=str(source_path) if source_path else None,
                 evidence=evidence,
-                confidence="Manual",
                 status="Confirmed",
             )
             self._refresh_review_table()
@@ -1238,9 +1168,8 @@ class EstimatorMainWindow(QMainWindow):
                 str(measurement["value"]),
                 str(measurement["unit"]),
                 source_page,
-                f"{measurement['confidence']} — {measurement['evidence']}",
+                str(measurement["evidence"]),
                 str(measurement["status"]),
-                str(measurement["model_version"] or "Manual"),
             )
             for column, text in enumerate(values):
                 item = QTableWidgetItem(text)

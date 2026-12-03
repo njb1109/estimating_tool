@@ -1,4 +1,4 @@
-"""Prepare local plan files as normalized page images for vision processing."""
+"""Prepare selected plan pages as local images for a user-controlled handoff."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ MAX_PREPARED_IMAGE_SIDE = 1536
 
 @dataclass(frozen=True)
 class PreparedPage:
-    """A normalized image and its location in the original plan set."""
+    """A normalized page image and its location in the source plan set."""
 
     source_path: Path
     source_page: int
@@ -39,7 +39,7 @@ class PageFailure:
 
 @dataclass(frozen=True)
 class PreprocessingResult:
-    """Successful prepared pages and explicit failures, in source order."""
+    """Prepared plan pages and explicit failures, in source order."""
 
     pages: tuple[PreparedPage, ...]
     failures: tuple[PageFailure, ...]
@@ -54,6 +54,7 @@ def prepare_plan_pages(
     The order of ``sources`` is preserved; pages within each PDF retain their
     document order. Image callers can arrange their paths before calling this
     function. PDF page numbers are one-based; each image is one source page.
+    The resulting images stay local until the estimator manually uploads them.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     pages: list[PreparedPage] = []

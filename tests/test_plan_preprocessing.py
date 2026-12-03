@@ -33,7 +33,7 @@ class PreparePlanPagesTests(unittest.TestCase):
         self.assertGreater(result.pages[1].width, result.pages[0].width)
         self.assertTrue(all(page.image_path.is_file() for page in result.pages))
 
-    def test_large_pdf_page_is_rendered_at_model_input_resolution(self) -> None:
+    def test_large_pdf_page_respects_maximum_prepared_image_side(self) -> None:
         pdf_path = self.root / "large_plan.pdf"
         document = pymupdf.open()
         document.new_page(width=36 * 72, height=24 * 72)

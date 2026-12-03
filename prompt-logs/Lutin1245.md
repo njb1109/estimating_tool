@@ -5,6 +5,20 @@
 **Summary of response:** Pulled the latest repository changes.
 **Files changed:** none
 
+## 2026-12-03 09:46 (local time)
+**Prompt:**
+> deleat the local model and all realated code to the AI model
+
+**Summary of response:** Began removing the local-model processing path and metadata, and added direct plan-file validation for the manual workflow. Paused before deleting the installed model, completing the cleanup, or validating because the request changed to use Claude AI.
+**Files changed:** estimating_tool/interactive_app.py, estimating_tool/project_store.py, estimating_tool/plan_validation.py, tests/test_plan_validation.py
+
+## 2026-12-03 09:48 (local time)
+**Prompt:**
+> change the specs sheet so that the local AI is change to using Claude AI. Ask the user to sign in to there Claude account and ask for permission to upload specified pages to claude from the user uploaded files.
+
+**Summary of response:** Paused the spec and implementation changes to clarify whether this is a specification-only change or also includes replacing the application workflow with Claude account sign-in and per-page upload consent.
+**Files changed:** prompt-logs/Lutin1245.md
+
 ## 2026-11-30 14:01
 **Prompt:**
 > pull
@@ -353,3 +367,31 @@
 
 **Summary of response:** Temporarily used VS Code to launch the estimator and complete the requested UI test after interaction was interrupted.
 **Files changed:** none
+
+## 2026-12-03 09:59 (local time)
+**Prompt:**
+> scope=spec_and_app
+
+**Summary of response:** Selected both the specification update and application integration for the Claude workflow. Further clarification was needed to identify the supported account and handoff method.
+**Files changed:** none
+
+## 2026-12-03 09:59 (local time)
+**Prompt:**
+> auth_method=claude_account
+
+**Summary of response:** Selected Claude account sign-in; reviewed Anthropic's supported authentication options and clarified the difference between Claude Console API access and a consumer Claude.ai session.
+**Files changed:** none
+
+## 2026-12-03 09:59 (local time)
+**Prompt:**
+> console_auth=no_claude_ai
+
+**Summary of response:** Confirmed the desired target is Claude.ai without API calls. Explained that the app cannot automatically upload to Claude.ai or receive responses through that constraint, and offered a manual handoff.
+**Files changed:** none
+
+## 2026-12-03 09:59 (local time)
+**Prompt:**
+> handoff=manual_handoff
+
+**Summary of response:** Replaced local inference with a consent-gated manual Claude.ai handoff: the user selects pages, reviews the exact selection, and uploads prepared copies themself after signing in. The full test suite and focused workflow tests pass; the empty-PDF test now uses a valid zero-page PDF fixture.
+**Files changed:** .gitignore, estimating_tool/interactive_app.py, estimating_tool/model_adapter.py (deleted), estimating_tool/observations.py (deleted), estimating_tool/plan_analysis.py (deleted), estimating_tool/plan_preprocessing.py, estimating_tool/project_store.py, estimating_tool/qwen_runtime.py (deleted), estimating_tool/plan_validation.py, prompt-logs/Lutin1245.md, requirements-local-ai.txt (deleted), spec.md, tests/test_app_interactions.py, tests/test_model_adapter.py (deleted), tests/test_observations.py (deleted), tests/test_plan_analysis.py (deleted), tests/test_plan_preprocessing.py, tests/test_project_store.py, tests/test_qwen_runtime.py (deleted), tests/test_plan_validation.py, tools/__init__.py (deleted), tools/analyze_plan.py (deleted), tools/download_local_model.py (deleted)

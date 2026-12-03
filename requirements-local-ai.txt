@@ -1,4 +1,0 @@
-# Optional CPU-optimized INT4 inference dependencies.
-openvino-genai>=2026.3.0,<2027
-huggingface_hub>=0.26,<2
-numpy>=1.26,<2.6

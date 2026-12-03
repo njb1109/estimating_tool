@@ -1,22 +1,22 @@
 ## Purpose
-The MVP is a single-user desktop application for residential construction estimators. It uses on-device vision AI to extract measurements and material callouts from home plans, then uses deterministic calculations to produce structural material quantity estimates for estimator review. It does not replace structural design, code review, or professional judgment, and it does not estimate material costs.
+The MVP is a single-user desktop application for residential construction estimators. Estimators review home plans, enter measurements manually, and use deterministic calculations to produce structural material quantity estimates. The application can prepare selected plan pages for a user-controlled Claude.ai handoff, but it does not upload files or read Claude responses. It does not replace structural design, code review, or professional judgment, and it does not estimate material costs.
 python -m pip install -r requirements.txt
 python main.py
 ## Inputs
 - A plan set for one home, supplied as a multi-page PDF or as one or more PNG/JPEG images.
-- Clarifications and corrected measurements entered by the estimator during review.
+- Measurements, clarifications, and corrected values entered by the estimator during review.
 - Estimator-confirmed waste factors for applicable material groups or assemblies.
 - Plan dimensions must be entered or confirmed in US customary units for the MVP. The application labels all displayed quantities with their units.
 
-The application preserves PDF page order. Estimators can arrange uploaded images into plan order before processing.
+The application preserves PDF page order. Estimators can arrange uploaded images into plan order before page selection.
 
 ## Calculations
 
 ### Calculation and review rules
 
-- The on-device AI extracts candidate values; the deterministic calculation engine computes quantities from values that the estimator has confirmed.
+- The estimator enters and confirms values; the deterministic calculation engine computes quantities from confirmed values only.
 - Do not invent missing dimensions or silently treat uncertain values as confirmed. Mark affected items as incomplete and request clarification.
-- Show the source page, extracted or edited value, unit, and confidence/evidence note for each measurement used in an estimate.
+- Show the source page, manually entered or edited value, unit, and evidence note for each measurement used in an estimate.
 - Use US customary units only for the MVP. Accept and display feet, inches, square feet, cubic feet, cubic yards, pounds, board feet, linear feet, pieces, and sheets as applicable. Do not accept metric inputs in the MVP.
 - Keep full precision during calculations. Display lengths, areas, volumes, and board feet to a maximum of two decimal places, removing unnecessary trailing zeroes. Every displayed quantity must include its unit.
 - For countable order quantities such as pieces and sheets, calculate the base quantity, round it up to the next whole item when it has a fraction, apply the applicable waste factor, and round the final quantity up to the next whole item. Extra material is acceptable; rounding down is not.
@@ -317,22 +317,21 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
 
 ## Screens
 - **Project and upload:** Create a local project, or select a project in the Project list and click Open Project without opening another project-selection dialog. The button highlights blue while a project is selected; opening it displays the Upload screen and selects Upload in the sidebar. A selected project can also be deleted without opening it, after confirmation. Creating a project displays the Upload screen and highlights Upload in the sidebar. Choose a PDF or image set and add plan notes or clarifications.
-- **Processing:** Show progress while pages are prepared and analyzed. Resize oversized PDF renders and images to the configured maximum prepared-page dimensions while preserving aspect ratio. Before local model inference, ask the estimator to select one or more pages from a checkable page list; clicking a page toggles its selection. The Analyze Selected Pages action closes the dialog and starts inference for selected pages only. Cancelling page selection must not start inference. Allow processing cancellation and report unsupported, unreadable, or timed-out pages clearly without discarding successful page results or closing the application.
-- **Review:** Show extracted measurements, material callouts, source-page references, confidence/evidence notes, and clarification requests. Do not embed the uploaded plan set in the application. Provide an action to open the source PDF or image in the operating system's external viewer, with the relevant page reference when supported. Let the estimator edit values and rerun calculations. Label the calculation action **Calculate** until the project has a successful estimate calculation; afterward label it **Recalculate**, including after input edits and when reopening a project with a saved estimate. Confirming selected measurements automatically recalculates and opens the estimate; incomplete items remain flagged and cannot be finalized.
+- **Claude.ai page handoff:** Prepare plan pages locally and show them in a checkable page list; clicking a page toggles its selection. Before making local copies for sharing, show the selected source filenames and page numbers and request explicit permission. Declining or cancelling must not create selected-page copies or open Claude.ai. After permission, create image copies of selected pages only and open the official Claude.ai website in the external browser. The estimator signs in there, manually attaches the selected images, and asks Claude to identify only visible measurements and callouts. The estimator verifies any response and enters confirmed values manually in Review. The application does not upload pages, automate browser actions, access account credentials, or receive Claude responses. Report unreadable pages and local preparation errors clearly.
+- **Review:** Show manually entered measurements and material callouts, source-page references, evidence notes, and clarification requests. Do not embed the uploaded plan set in the application. Provide an action to open the source PDF or image in the operating system's external viewer, with the relevant page reference when supported. Let the estimator edit values and rerun calculations. Label the calculation action **Calculate** until the project has a successful estimate calculation; afterward label it **Recalculate**, including after input edits and when reopening a project with a saved estimate. Confirming selected measurements automatically recalculates and opens the estimate; incomplete items remain flagged and cannot be finalized.
 - **Estimate:** Show grouped itemized quantities, units, assumptions, incomplete items, and export actions for PDF and CSV. Let the estimator finalize only when required inputs are resolved.
 
 ## Platform and Structure
 This will be a single-user desktop application. It will run on the estimator's computer and will not include shared projects, team workflows, or user accounts.
 
 - **Application language and interface:** Python will provide the application logic, and PySide6 will provide the desktop user interface.
-- **Plan files and project data:** Accept multi-page PDF plans and PNG/JPEG images. Store project data, estimator clarifications, extracted measurements, estimates, and export metadata in a local SQLite database. Store imported plans and generated exports on the estimator's computer.
-- **Estimating engine:** Python performs calculations from the formulas and rounding rules in this specification. Keep calculation inputs and results separate from AI interpretation so estimates can be checked and repeated.
-- **On-device AI:** Prepare plan pages locally and pass them only to a vision-capable model running on the estimator's computer. The model returns structured measurements, material details, source-page references, and confidence/evidence notes. Do not send plan content, extracted values, or project data to an external service.
-- **Initial AI architecture:** Keep the AI behind a small local model adapter so the rest of the application does not depend on one model vendor or runtime. The default local runtime uses the Apache-2.0-licensed Qwen3-VL-2B-Instruct INT4 OpenVINO model, pinned to a specific published revision and stored under the local `models/` directory; model weights are provisioned separately and are not committed. Install the optional dependencies with `python -m pip install -r requirements-local-ai.txt`, then download the pinned weights with `python -m tools.download_local_model`. The runtime uses OpenVINO GenAI on the CPU and receives only a prepared page image; it must not expand the quantized weights into a full-precision PyTorch model. The adapter returns schema-validated candidate observations only: observation type, value, US customary unit, source page, optional normalized source-region coordinates, confidence, evidence note, and model version. Model-reported confidence is uncalibrated and must never confirm a measurement. A preprocessing step handles PDF rendering and image normalization. A validation step rejects malformed or unsupported observations before they reach review. The review layer stores candidates separately from estimator-confirmed inputs, and the deterministic estimating engine consumes confirmed inputs only. The adapter must perform no network requests during inference, report unavailable-model and timeout errors clearly, and support manual entry when no local model is available. Model weights may be downloaded separately during setup; plan files and project data are never sent to the model host. To run extraction from a terminal, use `python -m tools.analyze_plan path\to\plans.pdf`; this outputs review-only candidates and explicit page failures.
-- **Estimator review:** Estimators can review and edit AI-extracted measurements and assumptions. Show the inputs used in every calculation. Missing or uncertain required values trigger clarification and prevent finalization until resolved.
-- **Local-first operation:** Core import, review, calculation, storage, and export functions work without an internet connection when the local model is available. If the model is unavailable, explain the issue and allow manual measurement entry and deterministic calculation.
+- **Plan files and project data:** Accept multi-page PDF plans and PNG/JPEG images. Store project data, estimator clarifications, manually entered measurements, estimates, and export metadata in a local SQLite database. Store imported plans and generated files on the estimator's computer.
+- **Estimating engine:** Python performs calculations from the formulas and rounding rules in this specification. Keep calculation inputs and results separate from estimator interpretation so estimates can be checked and repeated.
+- **Claude.ai handoff:** Claude.ai is used only through the estimator's own external browser session. The application does not call a Claude API, store or use Claude credentials, automate the browser, or send files itself. It prepares local image copies only for the exact pages the estimator selected and approved. The estimator signs in to Claude.ai and manually attaches those copies; the browser upload and account data handling are governed by Claude's terms and the estimator's Claude account settings. Claude responses are not imported automatically; the estimator verifies and manually enters any values used by the calculation engine.
+- **Estimator review:** Estimators enter, review, and edit measurements and assumptions. Show the inputs used in every calculation. Missing or uncertain required values trigger clarification and prevent finalization until resolved.
+- **Local-first operation:** Import, page preparation, manual review, calculation, storage, and export work without internet access. Opening Claude.ai requires a connection and is optional; the application continues to support manual measurement entry and deterministic calculation if Claude.ai is unavailable.
 - **Project lifecycle:** Persist projects and estimates locally between sessions. Provide an explicit project deletion action that removes its database records, imported plan files, and generated exports after confirmation.
-- **Failures:** Report unsupported or corrupt files, unreadable pages, unavailable local AI, and local storage/export failures in the interface. Preserve the project and any confirmed inputs when processing fails; do not report a failed operation as successful.
+- **Failures:** Report unsupported or corrupt files, unreadable pages, page-preparation errors, external-browser launch failures, and local storage/export failures in the interface. Preserve the project and confirmed inputs when any operation fails; do not report a failed operation as successful.
 
 ## Acceptance criteria
 
@@ -344,9 +343,9 @@ This will be a single-user desktop application. It will run on the estimator's c
 6. When a required measurement is missing or uncertain, the application asks for estimator clarification, does not invent a value, and prevents finalization until resolved or excluded.
 7. Editing a confirmed measurement recalculates affected quantities and displays the inputs and formula used.
 8. PDF and CSV exports match the finalized estimate shown in the application, including units, waste factors, assumptions, and review status.
-9. With the local model available, plan processing and estimating work without network access; no plan or project data is transmitted externally.
+9. Plan import, local page preparation, manual review, deterministic estimating, storage, and export work without network access. The application sends no plan or project data to Claude; only the estimator can manually attach selected page copies in Claude.ai after the explicit handoff confirmation.
 10. Closing and reopening the application preserves local projects. Deleting a project removes its local project data and associated files after confirmation.
-11. Before model inference, the estimator chooses one or more plan pages to analyze; clicking a selected page deselects it, unselected pages are skipped, and cancelling the selection starts no inference.
+11. The estimator chooses one or more plan pages for a Claude.ai handoff. The app requests permission showing the exact selected pages before creating local copies or opening Claude.ai; declining or cancelling creates no selected-page copies, and unselected pages are never included.
 12. The Review calculation action reads **Calculate** before its first successful calculation for a project, changes to **Recalculate** afterward, remains **Recalculate** after input edits, and reflects saved estimates when switching between projects.
 
 ## Validation plan
@@ -402,7 +401,7 @@ For each validation case, record the inputs entered, the observed result, and th
 - Increasing a confirmed positive dimension or waste factor never decreases the corresponding nonnegative final quantity.
 - Countable quantities are whole items: the base count is rounded up before waste, and the final count is rounded up again after waste. Continuous quantities retain precision and display no more than two decimal places.
 - Waste is applied exactly once and is visible in the calculation trace. A zero-percent waste factor leaves the base quantity unchanged.
-- Repeating a calculation with the same confirmed, normalized inputs produces the same result, regardless of whether the inputs came from manual entry or an AI candidate that was later confirmed.
+- Repeating a calculation with the same confirmed, normalized inputs produces the same result, regardless of how the estimator entered or edited them.
 - Editing a confirmed input invalidates the prior result until recalculation; the refreshed result uses the edited input and formula.
 
 ### UI workflow checks
@@ -432,7 +431,7 @@ For each validation case, record the inputs entered, the observed result, and th
 - If an opening area is greater than the containing wall or roof area, reject the calculation as inconsistent rather than returning a negative quantity.
 - If a count divides evenly into whole pieces or sheets, do not add an unnecessary pre-waste piece; still apply the configured waste rule and final ceiling operation.
 - For an unsupported or corrupt PDF, PNG, or JPEG, show a clear import error, preserve the project and confirmed inputs, and do not create a successful estimate.
-- With the local model unavailable or network access disabled, allow manual confirmed inputs and deterministic calculation; do not transmit plan or project data externally.
+- With Claude.ai unavailable or network access disabled, allow manual confirmed inputs and deterministic calculation. The application itself must not transmit plan or project data.
 
 ## Look and Feel
 
@@ -489,7 +488,7 @@ For each validation case, record the inputs entered, the observed result, and th
 
 ### Processing feedback
 
-- Show one overall progress bar for the active operation with concise status text; provide a clearly labeled cancel action for plan processing.
+- Show one overall progress bar for the active operation with concise status text; provide a clearly labeled cancel action for local page preparation.
 - During estimate recalculation, indicate the current step (loading confirmed measurements, calculating quantities, or saving the estimate), then clearly show completion or failure. Reset the bar when inputs change.
 - Do not use a multi-stage timeline or per-page progress display.
 - Clearly distinguish completed processing from cancellation or failure.
@@ -506,11 +505,11 @@ This section records the design review decisions made for the short-term MVP and
 
 | Design review suggestion | Decision and specification update |
 | --- | --- |
-| Make implementation rules explicit. | Added an **Implementation rules** subsection under calculation and review rules. It requires confirmed inputs, separates AI candidates from confirmed values, records formulas and units, and prevents incomplete calculations from being finalized. |
+| Make implementation rules explicit. | Added an **Implementation rules** subsection under calculation and review rules. It requires confirmed inputs, records formulas and units, and prevents incomplete calculations from being finalized. |
 | Round up fractional quantities. | Added explicit ceiling rules for countable order quantities. Base piece and sheet counts round up before waste, and final post-waste counts round up again. Continuous quantities retain precision and display to a maximum of two decimal places. |
 | Ask the estimator about opening framing. | Added required estimator inputs for opening type, dimensions, king studs, jack/trimmer studs, header, sill, and cripple studs. The application must not infer opening framing or design headers. |
 | Resolve the stair calculation method. | Deferred. The existing approximate stair formula remains in the specification for discussion, but the group will select and define the final method later. Stair calculations should remain reviewable and should not be treated as a finalized design decision yet. |
-| Define a practical AI architecture. | Added an initial local AI architecture using a model adapter, page preprocessing, schema validation, candidate observations, confidence/evidence fields, model version, network-disabled execution, timeout handling, and manual-entry fallback. |
+| Replace local AI extraction. | Removed the local model runtime and inference workflow. The MVP prepares only explicitly selected plan pages for a manual Claude.ai browser handoff; it does not make API calls or automatically receive Claude output. |
 | Let the estimator verify plans externally. | Replaced the embedded-plan restriction with an external-viewer workflow. The application does not display plans internally but can open the source PDF or image in the operating system viewer using the source-page reference when supported. |
 | Use only the Imperial system. | Updated inputs and calculation rules to require US customary units for the MVP and removed metric input support from the initial scope. |
 | Limit displayed precision. | Added a maximum of two decimal places for lengths, areas, volumes, and board feet, with units shown on every displayed quantity. |
@@ -526,16 +525,16 @@ The team will use the following primary ownership model. A primary owner leads i
 
 | Area | Primary owner | Responsibilities | Collaborators and handoffs |
 | --- | --- | --- | --- |
-| Local AI runtime and model integration | Thane | Select and configure the local vision-capable model adapter; prepare pages; enforce network-disabled execution; validate structured model output; handle model availability, timeout, and fallback behavior; preserve model version metadata. | Nathan displays processing and fallback status. Ryan verifies offline operation and failure handling. |
-| Plan import and page processing | Thane | Import multi-page PDFs and PNG/JPEG images; preserve PDF page order; support estimator image ordering; detect unsupported, unreadable, or corrupt inputs; preserve confirmed project data when processing fails. | Nathan provides upload and processing screens. Ryan verifies import and error cases. |
-| Extracted measurement interpretation | Thane | Convert vision-model observations into validated candidate measurements and source-page references; capture confidence/evidence notes; prevent uncertain values from being treated as confirmed; support manual measurement entry. | Nathan presents candidates and clarification requests. Ryan verifies missing-value and confidence behavior. |
+| Claude.ai page handoff | Thane | Prepare selected pages locally, request explicit consent, create copies of approved pages only, and open the official external Claude.ai website without API calls or credential handling. | Nathan displays selection and consent states. Ryan verifies unselected pages are excluded and no files are copied without approval. |
+| Plan import and page preparation | Thane | Import multi-page PDFs and PNG/JPEG images; preserve PDF page order; support estimator image ordering; detect unsupported, unreadable, or corrupt inputs; preserve confirmed project data when preparation fails. | Nathan provides upload and preparation screens. Ryan verifies import and error cases. |
+| Manual measurement entry | Thane | Preserve source-page references and evidence notes for estimator-entered measurements; prevent uncertain values from being treated as confirmed; support manual entry and clarification. | Nathan presents measurements and clarification requests. Ryan verifies missing-value behavior. |
 | Desktop project UI and application shell | Nathan | Build the PySide6 desktop shell, persistent sidebar, project/upload/processing/review/estimate navigation, light/dark theme switch, and persistent theme choice. | Thane supplies processing states and measurement data. Ryan validates usability and navigation behavior. |
 | Project and estimate review UI | Nathan | Display measurements, page references, evidence, editable values, clarification requests, calculation inputs, incomplete states, and recalculate controls without displaying uploaded plans in the app. | Thane supplies normalized measurements and incomplete state. Ryan validates editing and recalculation behavior. |
 | Estimate presentation | Nathan | Build the estimate summary and grouped concrete, wood framing, cold-formed steel, and sheathing/board tables; show base quantity, waste, final quantity, units, assumptions, source page, and review status. | Thane provides calculation results and formulas. Ryan checks display accuracy and unit labels. |
 | Deterministic calculation engine | Thane | Implement the US customary unit rules, concrete, wood, cold-formed steel, and sheet calculations; apply fixed MVP waste factors; retain full precision; round pieces and sheets correctly; mark missing inputs as incomplete. | Nathan builds edit and result surfaces. Ryan verifies every acceptance calculation and formula display. |
 | Local project persistence | Thane | Implement the SQLite project lifecycle, persist projects and estimates, preserve drafts and confirmed inputs, store exports metadata, and support project deletion with associated-file cleanup after confirmation. | Nathan provides explicit save/delete and warning interactions. Ryan validates reopen and deletion behavior. |
 | PDF and CSV export | Nathan | Generate exports that match the finalized in-app estimate, including units, waste factors, assumptions, source pages, and review status; surface export failures clearly. | Thane provides finalized calculation data. Ryan performs export parity checks. |
-| Failure reporting and local-first behavior | Nathan | Present unsupported/corrupt file, unreadable page, unavailable AI, storage, and export errors clearly while preserving project state. | Thane implements recovery and fallback behavior. Ryan verifies errors do not report failed operations as successful. |
+| Failure reporting and local-first behavior | Nathan | Present unsupported/corrupt file, unreadable page, page-preparation, external-browser, storage, and export errors clearly while preserving project state. | Thane implements recovery behavior. Ryan verifies errors do not report failed operations as successful. |
 | Project deletion and external plan viewing | Nathan | Add confirmed project-deletion controls and external PDF/image viewer integration using source-page references when supported. | Thane supplies project file locations and source references. Ryan verifies confirmation and file cleanup. |
 | Acceptance testing and quality validation | Ryan | Lead the test plan, acceptance-case execution, regression checks, unit-label review, cross-screen/export parity checks, and finalization safeguards; report defects with reproducible steps and responsible owner. | Thane and Nathan fix defects in their respective areas and rerun affected checks. |
 | Documentation and requirements traceability | Ryan | Keep spec decisions traceable to implementation; review calculation assumptions, acceptance criteria, UI states, and final status; maintain the prompt log and record unresolved items or design decisions. | Thane and Nathan update affected specification and implementation documentation. |
@@ -546,10 +545,10 @@ The team will use the following primary ownership model. A primary owner leads i
 | --- | --- | --- |
 | Create the local project and open-project workflow | Nathan | Estimator can create/open a local project and the application restores persisted draft and confirmed data. |
 | Import a multi-page PDF or PNG/JPEG set and preserve plan order | Thane | Accepted files import successfully, PDF order is preserved, images can be arranged, and unsupported/corrupt files show clear errors. |
-| Prepare plan pages locally and run on-device AI processing | Thane | Page preparation and structured extraction complete without network access when the local model is available. |
+| Prepare selected plan pages for Claude.ai | Thane | The estimator selects pages, explicitly approves the exact page list, and receives local image copies for manual attachment in Claude.ai; no other page is copied or sent by the application. |
 | Show processing progress and cancellation | Nathan | One overall progress bar, status text, and cancel action clearly show completion, cancellation, or failure. |
 | Enter or confirm US customary measurement inputs | Nathan | Review controls accept feet, inches, and applicable quantities and preserve unit normalization for calculations. |
-| Review measurements, evidence, source pages, and clarifications | Nathan | Every candidate or edited value shows source page, unit, confidence/evidence, and resolved or incomplete status. |
+| Review measurements, evidence, source pages, and clarifications | Nathan | Every entered or edited value shows source page, unit, evidence, and resolved or incomplete status. |
 | Edit confirmed measurements and rerun calculations | Nathan | Editing invalidates affected results, recalculation uses confirmed inputs, and the inputs/formula remain visible. |
 | Prevent finalization with missing or uncertain inputs | Thane | Missing or uncertain required values remain incomplete and cannot be finalized unless explicitly resolved or excluded. |
 | Implement concrete volume calculations | Thane | Slab, footing, wall, column, stair, and triangular quantities follow the specified formulas and US unit conversions. |
@@ -560,8 +559,8 @@ The team will use the following primary ownership model. A primary owner leads i
 | Export finalized PDF and CSV reports | Nathan | PDF and CSV exports match the finalized in-app estimate and contain all required fields and units. |
 | Support light and dark themes | Nathan | Theme switch is readable, in-app, and remembered between sessions. |
 | Preserve and delete local projects | Thane | Closing/reopening preserves projects; confirmed deletion removes database records, imported plans, and generated exports. |
-| Report failures and preserve project data | Nathan | Corrupt files, unreadable pages, unavailable AI, storage/export failures, and cancellations are explicit and never presented as success. |
-| Support manual entry and calculation fallback | Thane | Estimators can enter measurements manually and produce deterministic estimates when the local model is unavailable. |
+| Report failures and preserve project data | Nathan | Corrupt files, unreadable pages, preparation, browser, storage/export failures, and cancellations are explicit and never presented as success. |
+| Support manual entry and calculation | Thane | Estimators can enter measurements manually and produce deterministic estimates without Claude.ai or an internet connection. |
 | Run the acceptance cases and final review | Ryan | All acceptance criteria have an executed check, recorded result, and resolved defect or explicit unresolved status. |
 
 ### Decision and escalation workflow
@@ -570,4 +569,4 @@ The team will use the following primary ownership model. A primary owner leads i
 - Disagreements about requirements are resolved against [spec.md](./spec.md); unresolved conflicts are documented under **Design Review** rather than silently invented in implementation.
 - Ryan reports acceptance failures and identifies the primary owner responsible for correction.
 - Thane and Nathan fix defects in their areas, then Ryan reruns the applicable acceptance checks and records the outcome.
-- Completed work is reviewed for source values, unit labels, confirmed-input status, export parity, offline behavior, and project lifecycle impact before it is considered done.
+- Completed work is reviewed for source values, unit labels, confirmed-input status, export parity, offline behavior, external page-sharing consent, and project lifecycle impact before it is considered done.

@@ -183,17 +183,26 @@ def build_estimate(measurements: Sequence[Mapping[str, object]]) -> EstimateResu
     )
     if roof_values is not None:
         values, sources, problem = roof_values
+        pitch_multiplier: float | None = None
         if not problem:
             try:
                 pitch_multiplier = _pitch_multiplier(_pitch_text(measurements))
             except ValueError as error:
                 problem = str(error)
-        if problem:
-            lines.append(_incomplete("Sheathing", "Roof sheets", "5%", "sheets", sources, problem))
+        if problem or pitch_multiplier is None:
+            lines.append(
+                _incomplete(
+                    "Sheathing",
+                    "Roof sheets",
+                    "5%",
+                    "sheets",
+                    sources,
+                    problem or "Confirm one roof pitch.",
+                )
+            )
             incomplete = True
         else:
             length, width, overhang, _, sheet_width, sheet_length = values
-            pitch_multiplier = _pitch_multiplier(_pitch_text(measurements))
             plan_area = (length + 2 * overhang) * (width + 2 * overhang)
             roof_area = plan_area * pitch_multiplier
             sheet_area = sheet_width * sheet_length
@@ -231,12 +240,11 @@ def _required_values(
     measurements: Sequence[Mapping[str, object]],
     required: tuple[tuple[str, str], ...],
 ) -> tuple[list[float], str, str] | None:
+    required_names = {_normalize_name(name) for name, _ in required}
     matching = [
         measurement
         for measurement in measurements
-        if _normalize_name(measurement.get("name", "")) in {
-            _normalize_name(name) for name, _ in required
-        }
+        if _normalize_name(measurement.get("name", "")) in required_names
         and measurement.get("status") != "Excluded"
     ]
     if not matching:

@@ -318,3 +318,16 @@
 
 **Summary of response:** Explained that the sequential CPU-only local vision model is the likely dominant runtime cost, described practical ways to reduce page count and memory pressure, and outlined model and hardware options that would require validation against the project specification.
 **Files changed:** prompt-logs/rykalama.md
+
+## 2026-12-02 19:20 (local time)
+**Prompt:**
+> <current_datetime>2026-12-02T19:10:06.075-07:00</current_datetime>
+>
+> Can we go through all of the code and make sure that there are no redundancies right now. If there, lets remove to optimize the code.
+>
+> <tagged_files>
+> * c:\Users\rykal\OneDrive - Brigham Young University\Desktop\CCE 270\cce270\estimating_tool\spec.md (548 lines)
+> </tagged_files>
+
+**Summary of response:** Audited all tracked Python source and test files, removed repeated pitch calculation and required-name set construction, and consolidated the shared CSV/PDF export schema while preserving distinct code paths where their semantics differ. Ran the project validation suite and checked workspace diagnostics.
+**Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, prompt-logs/rykalama.md

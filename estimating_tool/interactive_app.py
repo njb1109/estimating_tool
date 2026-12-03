@@ -73,6 +73,17 @@ _MEASUREMENT_FIELDS = (
 )
 _UNIT_OPTIONS = ("ft", "in", "in on center", "pitch", "pieces", "sheets", "")
 _SUPPORTED_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg"}
+_ESTIMATE_EXPORT_FIELDS = (
+    ("group", "Group"),
+    ("item", "Item"),
+    ("base_quantity", "Base quantity"),
+    ("waste_factor", "Waste"),
+    ("final_quantity", "Final quantity"),
+    ("unit", "Unit"),
+    ("source_page", "Source page"),
+    ("assumptions", "Assumptions / formula"),
+    ("review_status", "Review status"),
+)
 
 
 class SectionHeader(QFrame):
@@ -1117,12 +1128,8 @@ class EstimatorMainWindow(QMainWindow):
             else []
         )
         self._estimate_result = build_estimate(measurements)
-        if records:
-            self._fill_estimate_table(records)
-            self._update_estimate_summary(self._estimate_result)
-        else:
-            self._fill_estimate_table([])
-            self._update_estimate_summary(self._estimate_result)
+        self._fill_estimate_table(records)
+        self._update_estimate_summary(self._estimate_result)
         finalized = bool(project.get("finalized")) and not self._estimate_stale
         self.export_csv_button.setEnabled(finalized)
         self.export_pdf_button.setEnabled(finalized)
@@ -1260,20 +1267,12 @@ class EstimatorMainWindow(QMainWindow):
         )
         if not path:
             return
-        fields = (
-            "group",
-            "item",
-            "base_quantity",
-            "waste_factor",
-            "final_quantity",
-            "unit",
-            "source_page",
-            "assumptions",
-            "review_status",
-        )
         try:
             with Path(path).open("w", newline="", encoding="utf-8-sig") as file:
-                writer = csv.DictWriter(file, fieldnames=fields)
+                writer = csv.DictWriter(
+                    file,
+                    fieldnames=[field for field, _ in _ESTIMATE_EXPORT_FIELDS],
+                )
                 writer.writeheader()
                 writer.writerows(records)
             self._show_info(f"CSV export saved to:\n{path}")
@@ -1293,26 +1292,15 @@ class EstimatorMainWindow(QMainWindow):
             "<tr>"
             + "".join(
                 f"<td>{html.escape(str(record.get(field, '')))}</td>"
-                for field in (
-                    "group",
-                    "item",
-                    "base_quantity",
-                    "waste_factor",
-                    "final_quantity",
-                    "unit",
-                    "source_page",
-                    "assumptions",
-                    "review_status",
-                )
+                for field, _ in _ESTIMATE_EXPORT_FIELDS
             )
             + "</tr>"
             for record in records
         )
-        headers = (
-            "Group", "Item", "Base quantity", "Waste", "Final quantity",
-            "Unit", "Source page", "Assumptions / formula", "Review status",
+        html_headers = "".join(
+            f"<th>{html.escape(label)}</th>"
+            for _, label in _ESTIMATE_EXPORT_FIELDS
         )
-        html_headers = "".join(f"<th>{html.escape(header)}</th>" for header in headers)
         document = QTextDocument()
         document.setHtml(
             "<html><head><style>"

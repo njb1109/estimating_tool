@@ -1743,6 +1743,9 @@ class EstimatorMainWindow(QMainWindow):
                 background: {primary}; border-color: {primary}; color: #ffffff;
                 font-weight: 600; text-align: center;
             }}
+            QPushButton#primaryButton:hover {{
+                border: 2px solid {focus};
+            }}
             QPushButton:disabled, QPushButton#primaryButton:disabled {{
                 background: {disabled_surface}; border-color: {divider}; color: {muted};
             }}

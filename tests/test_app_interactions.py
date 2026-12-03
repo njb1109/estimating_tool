@@ -73,6 +73,16 @@ class AppInteractionTests(unittest.TestCase):
                 return row
         self.fail(f"Project {project_id} is missing from the project list.")
 
+    def test_primary_buttons_get_a_highlighted_hover_border_in_both_themes(self) -> None:
+        for theme, focus_color in (
+            ("light", "#1d4ed8"),
+            ("dark", "#58a6ff"),
+        ):
+            with self.subTest(theme=theme):
+                stylesheet = self.window.theme_stylesheet(theme)
+                self.assertIn("QPushButton#primaryButton:hover", stylesheet)
+                self.assertIn(f"border: 2px solid {focus_color}", stylesheet)
+
     def test_page_selection_requires_an_explicit_page_choice(self) -> None:
         pages = (
             PreparedPage(Path("plans.pdf"), 1, Path("page1.png"), 100, 100),

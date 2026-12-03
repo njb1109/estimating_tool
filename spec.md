@@ -317,7 +317,7 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
 
 ## Screens
 - **Project and upload:** Create a local project, or select a project in the Project list and click Open Project. The button highlights blue while a project is selected; opening it displays the Upload screen. A selected project can also be deleted without opening it, after confirmation. Creating a project displays the Upload screen and highlights Upload in the sidebar. Choose a PDF or image set and add plan notes or clarifications.
-- **Processing:** Show progress while pages are prepared and analyzed. Before local model inference, ask the estimator to select pages from a checkable page list; default to no pages selected, and analyze only selected pages. Cancelling page selection must not start inference. Allow processing cancellation and report unsupported or unreadable files clearly.
+- **Processing:** Show progress while pages are prepared and analyzed. Before local model inference, ask the estimator to select one or more pages from a checkable page list; clicking a page toggles its selection. The Analyze Selected Pages action closes the dialog and starts inference for selected pages only. Cancelling page selection must not start inference. Allow processing cancellation and report unsupported or unreadable files clearly.
 - **Review:** Show extracted measurements, material callouts, source-page references, confidence/evidence notes, and clarification requests. Do not embed the uploaded plan set in the application. Provide an action to open the source PDF or image in the operating system's external viewer, with the relevant page reference when supported. Let the estimator edit values and rerun calculations. Confirming selected measurements automatically recalculates and opens the estimate; incomplete items remain flagged and cannot be finalized.
 - **Estimate:** Show grouped itemized quantities, units, assumptions, incomplete items, and export actions for PDF and CSV. Let the estimator finalize only when required inputs are resolved.
 
@@ -346,7 +346,7 @@ This will be a single-user desktop application. It will run on the estimator's c
 8. PDF and CSV exports match the finalized estimate shown in the application, including units, waste factors, assumptions, and review status.
 9. With the local model available, plan processing and estimating work without network access; no plan or project data is transmitted externally.
 10. Closing and reopening the application preserves local projects. Deleting a project removes its local project data and associated files after confirmation.
-11. Before model inference, the estimator chooses which plan pages to analyze; unselected pages are skipped, and cancelling the selection starts no inference.
+11. Before model inference, the estimator chooses one or more plan pages to analyze; clicking a selected page deselects it, unselected pages are skipped, and cancelling the selection starts no inference.
 
 ## Validation plan
 

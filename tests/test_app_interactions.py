@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect,
     QMessageBox,
 )
+from PySide6.QtTest import QTest
 
 from estimating_tool.app import EstimatorMainWindow
 from estimating_tool.interactive_app import (
@@ -100,6 +101,44 @@ class AppInteractionTests(unittest.TestCase):
 
         self.assertEqual(dialog.selected_pages(), (pages[1],))
         self.assertTrue(dialog._accept_button.isEnabled())
+        self.assertEqual(dialog._accept_button.text(), "Analyze Selected Pages")
+
+    def test_page_row_clicks_toggle_multiple_pages_until_analysis_is_started(self) -> None:
+        pages = (
+            PreparedPage(Path("plans.pdf"), 1, Path("page1.png"), 100, 100),
+            PreparedPage(Path("plans.pdf"), 2, Path("page2.png"), 100, 100),
+        )
+        dialog = PageSelectionDialog(self.window, pages)
+        dialog.show()
+        self.app.processEvents()
+
+        for index in (0, 1):
+            item = dialog.page_list.item(index)
+            self.assertIsNotNone(item)
+            assert item is not None
+            QTest.mouseClick(
+                dialog.page_list.viewport(),
+                Qt.MouseButton.LeftButton,
+                pos=dialog.page_list.visualItemRect(item).center(),
+            )
+
+        self.assertEqual(dialog.selected_pages(), pages)
+        self.assertTrue(dialog.isVisible())
+        self.assertTrue(dialog._accept_button.isEnabled())
+
+        first_item = dialog.page_list.item(0)
+        self.assertIsNotNone(first_item)
+        assert first_item is not None
+        QTest.mouseClick(
+            dialog.page_list.viewport(),
+            Qt.MouseButton.LeftButton,
+            pos=dialog.page_list.visualItemRect(first_item).center(),
+        )
+        self.assertEqual(dialog.selected_pages(), (pages[1],))
+
+        dialog._accept_button.click()
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+        self.assertFalse(dialog.isVisible())
 
     def test_analysis_worker_analyzes_only_selected_pages(self) -> None:
         pages = (

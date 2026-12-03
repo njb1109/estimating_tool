@@ -505,6 +505,14 @@ class EstimatorMainWindow(QMainWindow):
         summary_layout.addWidget(self.estimate_status_value, 1, 2)
         self.estimate_page.layout.addWidget(summary)
 
+        self.estimate_progress = QProgressBar()
+        self.estimate_progress.setObjectName("estimateProgress")
+        self.estimate_progress.setAccessibleName("Estimate recalculation progress")
+        self.estimate_progress.setRange(0, 100)
+        self.estimate_progress.setValue(0)
+        self.estimate_progress.setFormat("Needs recalculation")
+        self.estimate_page.layout.addWidget(self.estimate_progress)
+
         self.estimate_table = QTableWidget(0, 9)
         self.estimate_table.setHorizontalHeaderLabels(
             [
@@ -1042,8 +1050,8 @@ class EstimatorMainWindow(QMainWindow):
                 status_item.setText("Confirmed")
                 self._updating_review = False
             self._invalidate_estimate()
-            if self._recalculate(show_empty_notice=False):
-                self.pages.setCurrentWidget(self.estimate_page)
+            self.pages.setCurrentWidget(self.estimate_page)
+            self._recalculate(show_empty_notice=False)
         except (sqlite3.Error, KeyError) as error:
             self._refresh_review_table()
             self._show_error(f"Could not confirm the selected measurements: {error}")
@@ -1092,15 +1100,19 @@ class EstimatorMainWindow(QMainWindow):
         )
 
     def recalculate(self) -> None:
+        self.pages.setCurrentWidget(self.estimate_page)
         self._recalculate(show_empty_notice=True)
 
     def _recalculate(self, *, show_empty_notice: bool) -> bool:
         project_id = self._require_project()
         if project_id is None:
             return False
+        self._set_recalculation_progress(10, "Loading confirmed measurements")
         try:
             measurements = self.store.list_measurements(project_id)
+            self._set_recalculation_progress(45, "Calculating quantities")
             result = build_estimate(measurements)
+            self._set_recalculation_progress(85, "Saving estimate")
             self.store.save_estimate(project_id, result.as_records())
             self._estimate_result = result
             self._estimate_stale = False
@@ -1112,10 +1124,17 @@ class EstimatorMainWindow(QMainWindow):
                         "No supported estimate inputs are available yet. Enter or confirm the required measurements."
                     )
             self.refresh_recent_projects()
+            self._set_recalculation_progress(100, "Recalculation complete")
             return True
         except (sqlite3.Error, ValueError) as error:
+            self._set_recalculation_progress(0, "Recalculation failed")
             self._show_error(f"Could not recalculate the estimate: {error}")
             return False
+
+    def _set_recalculation_progress(self, value: int, status: str) -> None:
+        self.estimate_progress.setValue(value)
+        self.estimate_progress.setFormat(status)
+        self.estimate_progress.repaint()
 
     def _render_saved_estimate(self, project: Mapping[str, object]) -> None:
         try:
@@ -1142,6 +1161,10 @@ class EstimatorMainWindow(QMainWindow):
         self.export_pdf_button.setEnabled(finalized)
         self.finalize_button.setEnabled(
             not finalized and self._estimate_result.can_finalize and not self._estimate_stale
+        )
+        self._set_recalculation_progress(
+            100 if not self._estimate_stale else 0,
+            "Saved estimate loaded" if not self._estimate_stale else "Needs recalculation",
         )
 
     def _render_estimate(self, result: EstimateResult) -> None:
@@ -1201,6 +1224,7 @@ class EstimatorMainWindow(QMainWindow):
         self.home_area_value.setText("Not available")
         self.concrete_value.setText("Not calculated")
         self.estimate_status_value.setText("Recalculate after input changes")
+        self._set_recalculation_progress(0, "Needs recalculation")
         self.finalize_button.setEnabled(False)
         self.export_csv_button.setEnabled(False)
         self.export_pdf_button.setEnabled(False)

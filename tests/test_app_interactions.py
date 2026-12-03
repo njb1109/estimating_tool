@@ -66,15 +66,27 @@ class AppInteractionTests(unittest.TestCase):
 
         self.window.recalculate_button.click()
         self.assertTrue(self.window.finalize_button.isEnabled())
+        self.assertEqual(self.window.estimate_progress.value(), 100)
+        self.assertEqual(
+            self.window.estimate_progress.format(),
+            "Recalculation complete",
+        )
         self.assertEqual(
             self.window.estimate_table.item(0, 4).text(),
             "206 ft³ / 7.63 yd³",
         )
 
+        self.window.pages.setCurrentWidget(self.window.review_page)
         self.window.review_table.item(0, 1).setText("25")
         self.assertFalse(self.window.finalize_button.isEnabled())
+        self.assertEqual(self.window.estimate_progress.value(), 0)
+        self.assertEqual(
+            self.window.estimate_progress.format(),
+            "Needs recalculation",
+        )
         self.window.recalculate_button.click()
         self.assertFalse(self.window.finalize_button.isEnabled())
+        self.window.pages.setCurrentWidget(self.window.review_page)
         self.window.review_table.selectRow(0)
         self.window.confirm_measurement_button.click()
         self.assertEqual(self.window.pages.currentIndex(), 3)
@@ -150,6 +162,72 @@ class AppInteractionTests(unittest.TestCase):
         )
         self.assertFalse(self.window.finalize_button.isEnabled())
         show_info.assert_not_called()
+
+    def test_recalculate_updates_progress_through_estimate_steps(self) -> None:
+        from estimating_tool.estimates import build_estimate
+
+        project_id = self._create_project()
+        for name, value, unit in (
+            ("Slab length", "20", "ft"),
+            ("Slab width", "30", "ft"),
+            ("Slab thickness", "4", "in"),
+        ):
+            self.window.store.add_measurement(
+                project_id,
+                name=name,
+                value=value,
+                unit=unit,
+                source_page=None,
+                source_path=None,
+                evidence="Entered by estimator.",
+                confidence="Manual",
+                status="Confirmed",
+            )
+
+        def verify_calculation_progress(measurements):
+            self.assertEqual(self.window.estimate_progress.value(), 45)
+            self.assertEqual(
+                self.window.estimate_progress.format(),
+                "Calculating quantities",
+            )
+            self.assertIs(
+                self.window.pages.currentWidget(),
+                self.window.estimate_page,
+            )
+            return build_estimate(measurements)
+
+        with patch(
+            "estimating_tool.interactive_app.build_estimate",
+            side_effect=verify_calculation_progress,
+        ):
+            self.window.recalculate_button.click()
+
+        self.assertEqual(self.window.estimate_progress.value(), 100)
+        self.assertEqual(
+            self.window.estimate_progress.format(),
+            "Recalculation complete",
+        )
+
+    def test_recalculate_failure_is_reported_in_progress_bar(self) -> None:
+        self._create_project()
+
+        with (
+            patch(
+                "estimating_tool.interactive_app.build_estimate",
+                side_effect=ValueError("invalid measurements"),
+            ),
+            patch.object(self.window, "_show_error") as show_error,
+        ):
+            self.window.recalculate_button.click()
+
+        self.assertEqual(self.window.estimate_progress.value(), 0)
+        self.assertEqual(
+            self.window.estimate_progress.format(),
+            "Recalculation failed",
+        )
+        show_error.assert_called_once_with(
+            "Could not recalculate the estimate: invalid measurements"
+        )
 
     def test_plan_upload_and_remove_buttons_update_local_project(self) -> None:
         project_id = self._create_project()

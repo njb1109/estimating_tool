@@ -464,7 +464,8 @@ For each validation case, record the inputs entered, the observed result, and th
 
 ### Processing feedback
 
-- Show one overall progress bar with concise status text and a clearly labeled cancel action.
+- Show one overall progress bar for the active operation with concise status text; provide a clearly labeled cancel action for plan processing.
+- During estimate recalculation, indicate the current step (loading confirmed measurements, calculating quantities, or saving the estimate), then clearly show completion or failure. Reset the bar when inputs change.
 - Do not use a multi-stage timeline or per-page progress display.
 - Clearly distinguish completed processing from cancellation or failure.
 

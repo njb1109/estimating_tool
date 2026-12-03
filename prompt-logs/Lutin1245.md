@@ -289,3 +289,10 @@
 
 **Summary of response:** Updated confirmation flow to automatically recalculate and open the Estimate view. Partial inputs remain marked incomplete and cannot be finalized; added interaction coverage for complete and incomplete confirmations and documented the behavior in spec.md. All 37 tests and spec calculation cases A–D pass.
 **Files changed:** estimating_tool/interactive_app.py, tests/test_app_interactions.py, spec.md, prompt-logs/Lutin1245.md
+
+## 2026-12-02 20:25 (local time)
+**Prompt:**
+> Make a loading bar to indicate what is happening after the measurements are recalculated
+
+**Summary of response:** Added an estimate recalculation progress bar with visible loading, calculation, saving, completion, and failure states. The app opens the Estimate view before recalculation so the active progress is visible; tests and the spec cover the progress behavior.
+**Files changed:** estimating_tool/interactive_app.py, tests/test_app_interactions.py, spec.md, prompt-logs/Lutin1245.md

@@ -275,3 +275,10 @@
 
 **Summary of response:** Kept deterministic greedy generation while clearing unused sampling parameters on a copy of the model generation config. All 31 tests and spec calculation cases A–D passed; an offline check confirmed the cited warning is absent, though its minimal synthetic plan produced an unsupported observation and the model emitted a separate config-default notice.
 **Files changed:** estimating_tool/qwen_runtime.py, tests/test_qwen_runtime.py, prompt-logs/Lutin1245.md
+
+## 2026-12-02 19:57
+**Prompt:**
+> when trying to run the app, i keep getting a runtime massage. Resolve this issue. you can use the attached file to test [Screenshot 2026-11-02 191539.png](file:///c%3A/Users/thane/OneDrive/Pictures/Screenshots/Screenshot%202026-11-02%20191539.png)
+
+**Summary of response:** Reproduced the attached plan failure: model output reached its token limit with repeated observations and incomplete JSON. Added bounded generation, strict JSON completion/recovery, cleaned generation settings during model loading, and duplicate filtering. The attached plan now processes without page failures, producing two review-only observations; all 34 tests and spec cases A–D pass.
+**Files changed:** estimating_tool/qwen_runtime.py, tests/test_qwen_runtime.py, prompt-logs/Lutin1245.md

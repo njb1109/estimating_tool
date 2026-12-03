@@ -26,6 +26,7 @@ DEFAULT_MODEL_PATH = (
     Path(__file__).resolve().parent.parent / "models" / "qwen3-vl-2b-instruct"
 )
 _MAX_NEW_TOKENS = 1024
+_MAX_OBSERVATIONS = 12
 
 
 def _has_fast_cpu_bfloat16(torch_module: object) -> bool:
@@ -35,6 +36,38 @@ def _has_fast_cpu_bfloat16(torch_module: object) -> bool:
         None,
     )
     return callable(detector) and bool(detector())
+
+
+def _json_array_status(response: str) -> tuple[int, bool]:
+    array_start = response.find("[")
+    if array_start < 0:
+        return 0, False
+
+    observation_count = 0
+    object_depth = 0
+    in_string = False
+    escaped = False
+    for character in response[array_start + 1 :]:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+        elif character == '"':
+            in_string = True
+        elif character == "{":
+            object_depth += 1
+        elif character == "}":
+            if object_depth:
+                object_depth -= 1
+                if object_depth == 0:
+                    observation_count += 1
+        elif character == "]" and object_depth == 0:
+            return observation_count, True
+
+    return observation_count, False
 
 
 class Qwen3VLRuntime:
@@ -59,7 +92,11 @@ class Qwen3VLRuntime:
 
         try:
             import torch
-            from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
+            from transformers import (
+                AutoProcessor,
+                GenerationConfig,
+                Qwen3VLForConditionalGeneration,
+            )
         except ImportError as error:
             raise LocalModelUnavailableError(
                 "Local AI dependencies are missing. Install them with "
@@ -72,6 +109,16 @@ class Qwen3VLRuntime:
             else torch.float32
         )
         try:
+            self._generation_config = copy.deepcopy(
+                GenerationConfig.from_pretrained(
+                    str(model_path),
+                    local_files_only=True,
+                )
+            )
+            self._generation_config.do_sample = False
+            self._generation_config.temperature = None
+            self._generation_config.top_p = None
+            self._generation_config.top_k = None
             self._processor = AutoProcessor.from_pretrained(
                 str(model_path),
                 local_files_only=True,
@@ -82,15 +129,9 @@ class Qwen3VLRuntime:
                 local_files_only=True,
                 trust_remote_code=False,
                 dtype=inference_dtype,
-            ).to("cpu")
+                generation_config=self._generation_config,
+            ).cpu()
             self._model.eval()
-            self._generation_config = copy.deepcopy(
-                self._model.generation_config
-            )
-            self._generation_config.do_sample = False
-            self._generation_config.temperature = None
-            self._generation_config.top_p = None
-            self._generation_config.top_k = None
         except ImportError as error:
             raise LocalModelUnavailableError(
                 "Local AI dependencies are incomplete. Install them with "
@@ -144,7 +185,14 @@ class Qwen3VLRuntime:
                 "Local vision processing exceeded its time limit before generation."
             )
 
-        stopping_criteria, deadline_criteria = self._make_deadline_criteria(deadline)
+        (
+            stopping_criteria,
+            deadline_criteria,
+            observation_limit_criteria,
+        ) = self._make_stopping_criteria(
+            deadline,
+            inputs["input_ids"].shape[1],
+        )
         with self._torch.inference_mode():
             generated_ids = self._model.generate(
                 **inputs,
@@ -163,27 +211,56 @@ class Qwen3VLRuntime:
             skip_special_tokens=True,
             clean_up_tokenization_spaces=False,
         )[0]
+        if observation_limit_criteria.limit_reached:
+            generated_text = _close_json_array(generated_text)
         return parse_observation_response(generated_text)
 
-    def _make_deadline_criteria(self, deadline: float):
+    def _make_stopping_criteria(self, deadline: float, prompt_length: int):
         from transformers import StoppingCriteria, StoppingCriteriaList
 
         torch = self._torch
+        tokenizer = self._processor.tokenizer
 
         class DeadlineStoppingCriteria(StoppingCriteria):
             expired = False
 
             def __call__(self, input_ids, scores, **kwargs):
                 self.expired = time.monotonic() >= deadline
-                return torch.full(
-                    (input_ids.shape[0],),
-                    self.expired,
-                    dtype=torch.bool,
+                return torch.BoolTensor(
+                    [self.expired] * input_ids.shape[0],
                     device=input_ids.device,
                 )
 
-        criterion = DeadlineStoppingCriteria()
-        return StoppingCriteriaList([criterion]), criterion
+        class ObservationLimitStoppingCriteria(StoppingCriteria):
+            limit_reached = False
+
+            def __call__(self, input_ids, scores, **kwargs):
+                should_stop = []
+                all_limited = True
+                for sequence in input_ids:
+                    response = tokenizer.decode(
+                        sequence[prompt_length:].tolist(),
+                        skip_special_tokens=True,
+                    )
+                    count, is_complete = _json_array_status(response)
+                    limited = count >= _MAX_OBSERVATIONS and not is_complete
+                    should_stop.append(limited or is_complete)
+                    all_limited = all_limited and limited
+                self.limit_reached = all_limited
+                return torch.BoolTensor(
+                    should_stop,
+                    device=input_ids.device,
+                )
+
+        deadline_criterion = DeadlineStoppingCriteria()
+        observation_limit_criteria = ObservationLimitStoppingCriteria()
+        return (
+            StoppingCriteriaList(
+                [deadline_criterion, observation_limit_criteria]
+            ),
+            deadline_criterion,
+            observation_limit_criteria,
+        )
 
 
 def parse_observation_response(
@@ -193,11 +270,12 @@ def parse_observation_response(
     content = response.strip()
     if content.startswith("```"):
         lines = content.splitlines()
-        if len(lines) < 3 or not lines[-1].strip().startswith("```"):
+        if len(lines) < 2:
             raise ModelOutputValidationError(
                 "The local model returned an incomplete JSON code block."
             )
-        content = "\n".join(lines[1:-1]).strip()
+        body_lines = lines[1:-1] if lines[-1].strip().startswith("```") else lines[1:]
+        content = "\n".join(body_lines).strip()
 
     try:
         decoded = json.loads(content)
@@ -214,7 +292,25 @@ def parse_observation_response(
         raise ModelOutputValidationError(
             "Every local model observation must be a JSON object."
         )
-    return tuple(decoded)
+    unique_observations = []
+    seen_observations = set()
+    for observation in decoded:
+        identity = json.dumps(
+            observation,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        if identity not in seen_observations:
+            seen_observations.add(identity)
+            unique_observations.append(observation)
+    return tuple(unique_observations)
+
+
+def _close_json_array(response: str) -> str:
+    content = response.rstrip()
+    if content.endswith(","):
+        content = content[:-1].rstrip()
+    return f"{content}]"
 
 
 _EXTRACTION_PROMPT = """Inspect this residential construction plan page. Extract only
@@ -223,6 +319,11 @@ are explicitly visible and legible. Do not infer missing values, derive
 dimensions from scale, calculate material takeoffs, or make structural-design
 decisions. Use US customary units only.
 
+Return no more than 12 distinct observations. Prioritize principal building
+dimensions, wall heights, stud spacing, roof pitch, major openings, and explicit
+material or quantity callouts. Omit repeated dimensions, room names, title-block
+text, and symbol references. Keep each evidence_note to one short phrase of at
+most 8 words.
 Return ONLY a JSON array. Each object must contain:
 - observation_type: one of dimension, spacing, pitch, opening, quantity, material_callout
 - value: a visible number or text callout

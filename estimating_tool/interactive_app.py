@@ -766,7 +766,7 @@ class EstimatorMainWindow(QMainWindow):
             return
         if self._load_project(project_id):
             self.recent_projects.clearSelection()
-            self.pages.setCurrentWidget(self.review_page)
+            self.pages.setCurrentWidget(self.upload_page)
 
     def _load_project(self, project_id: str) -> bool:
         try:

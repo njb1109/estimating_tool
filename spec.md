@@ -430,6 +430,7 @@ For each validation case, record the inputs entered, the observed result, and th
 ### Color palette
 
 - Use restrained blueprint blue for primary actions, selected navigation/items, links, and focus indicators.
+- Add a highlighted blueprint-blue border when hovering over blue primary action buttons.
 - Use neutral surfaces and text colors that preserve clear hierarchy in both themes.
 - Keep status colors distinct from the primary accent and pair them with text or icons.
 

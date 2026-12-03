@@ -1699,6 +1699,9 @@ class EstimatorMainWindow(QMainWindow):
                 background: {primary}; border-color: {primary}; color: #ffffff;
                 font-weight: 600; text-align: center;
             }}
+            QPushButton#primaryButton:hover {{
+                border: 2px solid {focus};
+            }}
             QFrame#flatSection {{
                 background: {surface}; border: 1px solid {divider}; border-radius: 4px;
             }}

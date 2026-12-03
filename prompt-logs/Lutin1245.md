@@ -339,3 +339,17 @@
 
 **Summary of response:** Pulled the latest repository changes from the remote and recorded this prompt.
 **Files changed:** prompt-logs/Lutin1245.md
+
+## 2026-12-03 09:36 (local time)
+**Prompt:**
+> Test the app using this this file. Only test using pages 4. If there any issues that occur fix and resolve those issues after testing is done. [Southern Farmhouse - Drawing Set - Jay Osborne 2023-02-01.pdf](file:///c%3A/Users/thane/Downloads/Southern%20Farmhouse%20-%20Drawing%20Set%20-%20Jay%20Osborne%202023-02-01.pdf)
+
+**Summary of response:** Imported the supplied PDF, selected only page 4 for analysis, and verified the manual-entry fallback. Processing could not run because the required local OpenVINO model files are missing; the app reported this clearly. All 51 tests passed, and no application-code defect requiring a fix was found.
+**Files changed:** prompt-logs/Lutin1245.md
+
+## 2026-12-03 09:36 (local time)
+**Prompt:**
+> allow
+
+**Summary of response:** Temporarily used VS Code to launch the estimator and complete the requested UI test after interaction was interrupted.
+**Files changed:** none

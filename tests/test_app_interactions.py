@@ -323,6 +323,44 @@ class AppInteractionTests(unittest.TestCase):
         self.assertFalse(self.window.finalize_button.isEnabled())
         show_info.assert_not_called()
 
+    def test_incomplete_wall_sheathing_explains_disabled_estimate_actions(self) -> None:
+        project_id = self._create_project()
+        for name, value, unit in (
+            ("Wall length", "30", "ft"),
+            ("Wall height", "9", "ft"),
+            ("Stud spacing", "16", "in on center"),
+        ):
+            self.window.store.add_measurement(
+                project_id,
+                name=name,
+                value=value,
+                unit=unit,
+                source_page=None,
+                source_path=None,
+                evidence="Entered by estimator.",
+                confidence="Manual",
+                status="Confirmed",
+            )
+
+        self.window.recalculate_button.click()
+
+        wall_sheets_row = next(
+            row
+            for row in range(self.window.estimate_table.rowCount())
+            if self.window.estimate_table.item(row, 1).text() == "Wall sheets"
+        )
+        assumptions = self.window.estimate_table.item(wall_sheets_row, 7)
+        self.assertIsNotNone(assumptions)
+        assert assumptions is not None
+        self.assertIn("Footprint length", assumptions.text())
+        self.assertFalse(self.window.finalize_button.isEnabled())
+        self.assertFalse(self.window.export_pdf_button.isEnabled())
+        self.assertFalse(self.window.export_csv_button.isEnabled())
+        self.assertIn("Resolve or explicitly exclude incomplete items", self.window.estimate_action_hint.text())
+        self.assertIn("PDF and CSV exports require a finalized estimate", self.window.estimate_action_hint.text())
+        self.assertIn("QPushButton#primaryButton:disabled", self.window.theme_stylesheet("light"))
+        self.assertIn("QPushButton#primaryButton:disabled", self.window.theme_stylesheet("dark"))
+
     def test_confirming_unsupported_measurement_explains_empty_estimate(self) -> None:
         project_id = self._create_project()
         self.window.store.add_measurement(

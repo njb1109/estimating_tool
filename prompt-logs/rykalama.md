@@ -344,3 +344,11 @@
 
 **Summary of response:** Inspected the manual-entry, recalculation, finalization, and export flows. All 44 tests pass, including the specification's four exact calculations and an end-to-end manual-measurement finalization/export test; asked whether the buttons are disabled or fail when clicked and which inputs were entered.
 **Files changed:** prompt-logs/rykalama.md
+
+## 2026-12-02 21:32 (local time)
+**Prompt:**
+> button_behavior=Buttons look enabled, but clicking does nothing
+> measurement_inputs=I tried the wall length, wall height, and something else. I clicked recalculate.
+
+**Summary of response:** Reproduced the likely wall-input blocker: adding wall height starts a sheathing line that remains incomplete without footprint and sheet dimensions, so finalization and exports stay disabled. Added always-visible action guidance, distinct disabled-button styling, and a regression test; all 46 tests pass.
+**Files changed:** estimating_tool/interactive_app.py, spec.md, tests/test_app_interactions.py, prompt-logs/rykalama.md

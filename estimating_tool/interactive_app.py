@@ -671,6 +671,15 @@ class EstimatorMainWindow(QMainWindow):
         self.export_pdf_button = QPushButton("Export PDF")
         self.export_csv_button = QPushButton("Export CSV")
         self.finalize_button = QPushButton("Finalize Estimate")
+        self.finalize_button.setToolTip(
+            "Available after recalculation when all estimate items are complete or excluded."
+        )
+        self.export_pdf_button.setToolTip(
+            "Available after the estimate is finalized."
+        )
+        self.export_csv_button.setToolTip(
+            "Available after the estimate is finalized."
+        )
         self.finalize_button.setObjectName("primaryButton")
         self.export_pdf_button.setEnabled(False)
         self.export_csv_button.setEnabled(False)
@@ -679,6 +688,12 @@ class EstimatorMainWindow(QMainWindow):
         export_actions.addWidget(self.export_csv_button)
         export_actions.addWidget(self.finalize_button)
         self.estimate_page.content_layout.addLayout(export_actions)
+        self.estimate_action_hint = QLabel(
+            "Recalculate after editing. Resolve or exclude incomplete items, then finalize to enable exports."
+        )
+        self.estimate_action_hint.setObjectName("supportingText")
+        self.estimate_action_hint.setWordWrap(True)
+        self.estimate_page.content_layout.addWidget(self.estimate_action_hint)
 
     def _connect_actions(self) -> None:
         self.nav_buttons.idClicked.connect(self.pages.setCurrentIndex)
@@ -840,6 +855,7 @@ class EstimatorMainWindow(QMainWindow):
         self.finalize_button.setEnabled(False)
         self.export_csv_button.setEnabled(False)
         self.export_pdf_button.setEnabled(False)
+        self._update_estimate_action_hint()
         self._update_project_status()
 
     def refresh_recent_projects(self) -> None:
@@ -1391,6 +1407,7 @@ class EstimatorMainWindow(QMainWindow):
         self.finalize_button.setEnabled(
             not finalized and self._estimate_result.can_finalize and not self._estimate_stale
         )
+        self._update_estimate_action_hint(finalized=finalized)
         self._set_recalculation_progress(
             100 if not self._estimate_stale else 0,
             "Saved estimate loaded" if not self._estimate_stale else "Needs recalculation",
@@ -1413,6 +1430,7 @@ class EstimatorMainWindow(QMainWindow):
         self.estimate_status_value.setText(
             "Ready to finalize" if ready else "Needs estimator input"
         )
+        self._update_estimate_action_hint()
 
     def _fill_estimate_table(self, records: Sequence[Mapping[str, object]]) -> None:
         self.estimate_table.setRowCount(len(records))
@@ -1467,7 +1485,32 @@ class EstimatorMainWindow(QMainWindow):
         self.finalize_button.setEnabled(False)
         self.export_csv_button.setEnabled(False)
         self.export_pdf_button.setEnabled(False)
+        self._update_estimate_action_hint()
         self._update_project_status()
+
+    def _update_estimate_action_hint(self, *, finalized: bool = False) -> None:
+        if self.current_project_id is None:
+            message = "Open or create a project before estimating or exporting."
+        elif finalized:
+            message = "Estimate finalized. PDF and CSV exports are available."
+        elif self._estimate_stale:
+            message = (
+                "Recalculate after input changes. Resolve or exclude incomplete items "
+                "before finalizing."
+            )
+        elif not self._estimate_result.lines:
+            message = (
+                "Enter supported confirmed measurements and recalculate to create estimate "
+                "items. Finalize the estimate before exporting."
+            )
+        elif self._estimate_result.can_finalize:
+            message = "Finalize the complete estimate to enable PDF and CSV exports."
+        else:
+            message = (
+                "Resolve or explicitly exclude incomplete items shown in the table before "
+                "finalizing. PDF and CSV exports require a finalized estimate."
+            )
+        self.estimate_action_hint.setText(message)
 
     def finalize_estimate(self) -> None:
         project_id = self._require_project()
@@ -1506,6 +1549,7 @@ class EstimatorMainWindow(QMainWindow):
         self.export_pdf_button.setEnabled(True)
         self.finalize_button.setEnabled(False)
         self.estimate_status_value.setText("Finalized")
+        self._update_estimate_action_hint(finalized=True)
         self._update_project_status()
         self.refresh_recent_projects()
 
@@ -1663,16 +1707,16 @@ class EstimatorMainWindow(QMainWindow):
         if theme == "dark":
             colors = (
                 "#151b23", "#1d2530", "#e6edf3", "#9da9b7",
-                "#2f81f7", "#26374d", "#303946", "#58a6ff",
+                "#2f81f7", "#26374d", "#303946", "#58a6ff", "#252d38",
             )
         else:
             colors = (
                 "#f4f7fa", "#ffffff", "#1d2633", "#667085",
-                "#2563eb", "#e8eef8", "#dde4ec", "#1d4ed8",
+                "#2563eb", "#e8eef8", "#dde4ec", "#1d4ed8", "#e8eef3",
             )
         (
             window, surface, text, muted, primary, selected,
-            divider, focus,
+            divider, focus, disabled_surface,
         ) = colors
         return f"""
             QMainWindow, QWidget {{
@@ -1698,6 +1742,9 @@ class EstimatorMainWindow(QMainWindow):
             QPushButton#primaryButton {{
                 background: {primary}; border-color: {primary}; color: #ffffff;
                 font-weight: 600; text-align: center;
+            }}
+            QPushButton:disabled, QPushButton#primaryButton:disabled {{
+                background: {disabled_surface}; border-color: {divider}; color: {muted};
             }}
             QFrame#flatSection {{
                 background: {surface}; border: 1px solid {divider}; border-radius: 4px;

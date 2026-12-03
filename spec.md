@@ -458,6 +458,7 @@ For each validation case, record the inputs entered, the observed result, and th
 - When recalculation produces no supported result lines, show an explicit empty-state explanation and guidance to review measurement names, values, units, and confirmation status.
 - Keep assumptions and calculation details available from the related line item without displaying uploaded plan pages.
 - Make incomplete and clarification-needed items easy to distinguish from confirmed quantities.
+- Keep disabled estimate actions visually distinct in both themes and show an always-visible hint explaining what is required to recalculate, finalize, or export.
 
 ### Icons and controls
 

@@ -296,3 +296,12 @@
 
 **Summary of response:** Added an estimate recalculation progress bar with visible loading, calculation, saving, completion, and failure states. The app opens the Estimate view before recalculation so the active progress is visible; tests and the spec cover the progress behavior.
 **Files changed:** estimating_tool/interactive_app.py, tests/test_app_interactions.py, spec.md, prompt-logs/Lutin1245.md
+
+## 2026-12-02 20:31 (local time)
+**Prompt:**
+> nothing is apearing after the recalculations
+>
+> Attached file: tests/test_model_adapter.py
+
+**Summary of response:** Added a clear Estimate-screen empty state for recalculations that produce no supported rows, with guidance to check measurement names, values, units, and confirmation status. Added a regression test for confirming an unsupported measurement and updated the estimate-screen specification.
+**Files changed:** estimating_tool/interactive_app.py, tests/test_app_interactions.py, spec.md, prompt-logs/Lutin1245.md

@@ -163,6 +163,35 @@ class AppInteractionTests(unittest.TestCase):
         self.assertFalse(self.window.finalize_button.isEnabled())
         show_info.assert_not_called()
 
+    def test_confirming_unsupported_measurement_explains_empty_estimate(self) -> None:
+        project_id = self._create_project()
+        self.window.store.add_measurement(
+            project_id,
+            name="Exterior dimension",
+            value="20",
+            unit="ft",
+            source_page=None,
+            source_path=None,
+            evidence="Dimension entered by estimator.",
+            confidence="Manual",
+            status="Needs confirmation",
+        )
+        self.window._refresh_review_table()
+        self.window.review_table.selectRow(0)
+
+        self.window.confirm_measurement_button.click()
+
+        self.assertIs(
+            self.window.pages.currentWidget(),
+            self.window.estimate_page,
+        )
+        self.assertEqual(self.window.estimate_table.rowCount(), 0)
+        self.assertFalse(self.window.estimate_empty_state.isHidden())
+        self.assertIn(
+            "no supported estimate outputs were found",
+            self.window.estimate_empty_state.text(),
+        )
+
     def test_recalculate_updates_progress_through_estimate_steps(self) -> None:
         from estimating_tool.estimates import build_estimate
 

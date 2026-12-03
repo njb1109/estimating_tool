@@ -513,6 +513,13 @@ class EstimatorMainWindow(QMainWindow):
         self.estimate_progress.setFormat("Needs recalculation")
         self.estimate_page.layout.addWidget(self.estimate_progress)
 
+        self.estimate_empty_state = QLabel(
+            "No estimate results yet. Confirm supported measurements, then recalculate."
+        )
+        self.estimate_empty_state.setObjectName("supportingText")
+        self.estimate_empty_state.setWordWrap(True)
+        self.estimate_page.layout.addWidget(self.estimate_empty_state)
+
         self.estimate_table = QTableWidget(0, 9)
         self.estimate_table.setHorizontalHeaderLabels(
             [
@@ -1155,6 +1162,11 @@ class EstimatorMainWindow(QMainWindow):
         )
         self._estimate_result = build_estimate(measurements)
         self._fill_estimate_table(records)
+        self.estimate_empty_state.setVisible(not records)
+        if not records:
+            self.estimate_empty_state.setText(
+                "No saved estimate yet. Confirm supported measurements, then recalculate."
+            )
         self._update_estimate_summary(self._estimate_result)
         finalized = bool(project.get("finalized")) and not self._estimate_stale
         self.export_csv_button.setEnabled(finalized)
@@ -1170,6 +1182,12 @@ class EstimatorMainWindow(QMainWindow):
     def _render_estimate(self, result: EstimateResult) -> None:
         records = result.as_records()
         self._fill_estimate_table(records)
+        self.estimate_empty_state.setVisible(not records)
+        if not records:
+            self.estimate_empty_state.setText(
+                "Calculation completed, but no supported estimate outputs were found. "
+                "Review measurement names, values, units, and confirmation status, then recalculate."
+            )
         self._update_estimate_summary(result)
         ready = result.can_finalize and not self._estimate_stale
         self.finalize_button.setEnabled(ready)
@@ -1221,6 +1239,10 @@ class EstimatorMainWindow(QMainWindow):
         self._estimate_result = EstimateResult((), None, False)
         self.store.save_estimate(self.current_project_id, [], False)
         self.estimate_table.setRowCount(0)
+        self.estimate_empty_state.setText(
+            "Inputs changed. Recalculate to refresh estimate results."
+        )
+        self.estimate_empty_state.setVisible(True)
         self.home_area_value.setText("Not available")
         self.concrete_value.setText("Not calculated")
         self.estimate_status_value.setText("Recalculate after input changes")

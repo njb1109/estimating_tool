@@ -314,3 +314,12 @@
 
 **Summary of response:** Fixed the Pylance type error by normalizing accepted numeric `Real` values to the candidate model's declared `str | int | float` value type while preserving integers. Added a regression test for a `Fraction` input.
 **Files changed:** estimating_tool/observations.py, tests/test_observations.py, prompt-logs/Lutin1245.md
+
+## 2026-12-02 20:42 (local time)
+**Prompt:**
+> resolve all issues in interactive_app.py
+>
+> Attached file: estimating_tool/interactive_app.py
+
+**Summary of response:** Resolved all Pylance diagnostics in interactive_app.py by clarifying Qt layout and enum usage, validating Qt application/theme state, typing the processing result contract, and guarding optional table items and stored paths.
+**Files changed:** estimating_tool/interactive_app.py, prompt-logs/Lutin1245.md

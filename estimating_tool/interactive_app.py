@@ -8,7 +8,7 @@ import json
 import sqlite3
 import threading
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Mapping, Sequence, TypedDict
 
 from PySide6.QtCore import QObject, QSettings, Qt, QThread, QUrl, Signal, QStandardPaths
 from PySide6.QtGui import QDesktopServices, QTextDocument
@@ -52,7 +52,11 @@ from estimating_tool.model_adapter import (
     PreparedPageUnavailableError,
 )
 from estimating_tool.observations import CandidateObservation
-from estimating_tool.plan_preprocessing import PageFailure, prepare_plan_pages
+from estimating_tool.plan_preprocessing import (
+    PageFailure,
+    PreparedPage,
+    prepare_plan_pages,
+)
 from estimating_tool.project_store import ProjectStore
 from estimating_tool.qwen_runtime import Qwen3VLRuntime
 
@@ -86,6 +90,14 @@ _ESTIMATE_EXPORT_FIELDS = (
 )
 
 
+class _PlanProcessingResult(TypedDict):
+    pages: tuple[PreparedPage, ...]
+    candidates: tuple[tuple[CandidateObservation, Path], ...]
+    failures: tuple[PageFailure, ...]
+    error: str
+    cancelled: bool
+
+
 class SectionHeader(QFrame):
     def __init__(self, title: str, subtitle: str) -> None:
         super().__init__()
@@ -103,10 +115,10 @@ class SectionHeader(QFrame):
 class MainScreen(QWidget):
     def __init__(self, title: str, subtitle: str) -> None:
         super().__init__()
-        self.layout = QVBoxLayout(self)
-        self.layout.setContentsMargins(32, 28, 32, 28)
-        self.layout.setSpacing(18)
-        self.layout.addWidget(SectionHeader(title, subtitle))
+        self.content_layout = QVBoxLayout(self)
+        self.content_layout.setContentsMargins(32, 28, 32, 28)
+        self.content_layout.setSpacing(18)
+        self.content_layout.addWidget(SectionHeader(title, subtitle))
 
 
 class MeasurementDialog(QDialog):
@@ -308,7 +320,8 @@ class EstimatorMainWindow(QMainWindow):
         self._cancel_event: threading.Event | None = None
         self._build_interface()
         self._connect_actions()
-        self.apply_theme(self.settings.value("theme", "light"))
+        theme = self.settings.value("theme", "light")
+        self.apply_theme(theme if isinstance(theme, str) else "light")
         self.refresh_recent_projects()
 
     @staticmethod
@@ -389,14 +402,18 @@ class EstimatorMainWindow(QMainWindow):
         actions_layout.addWidget(self.open_project_button)
         actions_layout.addWidget(self.delete_project_button)
         actions_layout.addStretch()
-        self.project_page.layout.addWidget(actions)
-        self.project_page.layout.addWidget(QLabel("Recent projects"))
+        self.project_page.content_layout.addWidget(actions)
+        self.project_page.content_layout.addWidget(QLabel("Recent projects"))
         self.recent_projects = QTableWidget(0, 3)
         self.recent_projects.setHorizontalHeaderLabels(["Project", "Updated", "Status"])
-        self.recent_projects.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.recent_projects.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.recent_projects.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        self.recent_projects.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
         self.recent_projects.setObjectName("dataTable")
-        self.project_page.layout.addWidget(self.recent_projects)
+        self.project_page.content_layout.addWidget(self.recent_projects)
 
     def _build_upload_page(self) -> None:
         self.upload_page = MainScreen(
@@ -404,7 +421,7 @@ class EstimatorMainWindow(QMainWindow):
         )
         self.add_files_button = QPushButton("Add PDF or PNG/JPEG Files")
         self.add_files_button.setObjectName("primaryButton")
-        self.upload_page.layout.addWidget(self.add_files_button)
+        self.upload_page.content_layout.addWidget(self.add_files_button)
 
         file_row = QFrame()
         file_row.setObjectName("flatSection")
@@ -412,7 +429,9 @@ class EstimatorMainWindow(QMainWindow):
         file_layout.setContentsMargins(18, 16, 18, 16)
         file_layout.addWidget(QLabel("Selected plans"))
         self.plan_list = QListWidget()
-        self.plan_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.plan_list.setSelectionMode(
+            QAbstractItemView.SelectionMode.ExtendedSelection
+        )
         file_layout.addWidget(self.plan_list)
         plan_actions = QHBoxLayout()
         self.remove_plan_button = QPushButton("Remove Selected")
@@ -423,7 +442,7 @@ class EstimatorMainWindow(QMainWindow):
         plan_actions.addWidget(self.move_plan_down_button)
         plan_actions.addStretch()
         file_layout.addLayout(plan_actions)
-        self.upload_page.layout.addWidget(file_row)
+        self.upload_page.content_layout.addWidget(file_row)
 
         processing_actions = QHBoxLayout()
         self.process_plans_button = QPushButton("Process Plans Locally")
@@ -432,14 +451,14 @@ class EstimatorMainWindow(QMainWindow):
         self.cancel_processing_button.setEnabled(False)
         processing_actions.addWidget(self.process_plans_button)
         processing_actions.addWidget(self.cancel_processing_button)
-        self.upload_page.layout.addLayout(processing_actions)
+        self.upload_page.content_layout.addLayout(processing_actions)
         self.processing_status = QLabel("Ready to process")
         self.processing_progress = QProgressBar()
         self.processing_progress.setRange(0, 100)
         self.processing_progress.setValue(0)
-        self.upload_page.layout.addWidget(self.processing_status)
-        self.upload_page.layout.addWidget(self.processing_progress)
-        self.upload_page.layout.addStretch()
+        self.upload_page.content_layout.addWidget(self.processing_status)
+        self.upload_page.content_layout.addWidget(self.processing_progress)
+        self.upload_page.content_layout.addStretch()
 
     def _build_review_page(self) -> None:
         self.review_page = MainScreen(
@@ -459,7 +478,7 @@ class EstimatorMainWindow(QMainWindow):
             controls.addWidget(button)
         controls.addStretch()
         controls.addWidget(self.recalculate_button)
-        self.review_page.layout.addLayout(controls)
+        self.review_page.content_layout.addLayout(controls)
 
         self.review_table = QTableWidget(0, 7)
         self.review_table.setHorizontalHeaderLabels(
@@ -474,17 +493,21 @@ class EstimatorMainWindow(QMainWindow):
             ]
         )
         self.review_table.setObjectName("dataTable")
-        self.review_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.review_table.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.review_table.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.review_table.setSelectionMode(
+            QAbstractItemView.SelectionMode.ExtendedSelection
+        )
         self.configure_table_sizing(self.review_table)
-        self.review_page.layout.addWidget(self.review_table)
+        self.review_page.content_layout.addWidget(self.review_table)
 
         self.open_source_button = QPushButton("Open Source Plan in External Viewer")
-        self.review_page.layout.addWidget(self.open_source_button)
+        self.review_page.content_layout.addWidget(self.open_source_button)
         self.review_details = QLabel("Select a measurement to view its evidence and formula inputs.")
         self.review_details.setWordWrap(True)
         self.review_details.setObjectName("supportingText")
-        self.review_page.layout.addWidget(self.review_details)
+        self.review_page.content_layout.addWidget(self.review_details)
 
     def _build_estimate_page(self) -> None:
         self.estimate_page = MainScreen(
@@ -503,7 +526,7 @@ class EstimatorMainWindow(QMainWindow):
         summary_layout.addWidget(QLabel("Review status"), 0, 2)
         self.estimate_status_value = QLabel("Needs recalculation")
         summary_layout.addWidget(self.estimate_status_value, 1, 2)
-        self.estimate_page.layout.addWidget(summary)
+        self.estimate_page.content_layout.addWidget(summary)
 
         self.estimate_progress = QProgressBar()
         self.estimate_progress.setObjectName("estimateProgress")
@@ -511,14 +534,14 @@ class EstimatorMainWindow(QMainWindow):
         self.estimate_progress.setRange(0, 100)
         self.estimate_progress.setValue(0)
         self.estimate_progress.setFormat("Needs recalculation")
-        self.estimate_page.layout.addWidget(self.estimate_progress)
+        self.estimate_page.content_layout.addWidget(self.estimate_progress)
 
         self.estimate_empty_state = QLabel(
             "No estimate results yet. Confirm supported measurements, then recalculate."
         )
         self.estimate_empty_state.setObjectName("supportingText")
         self.estimate_empty_state.setWordWrap(True)
-        self.estimate_page.layout.addWidget(self.estimate_empty_state)
+        self.estimate_page.content_layout.addWidget(self.estimate_empty_state)
 
         self.estimate_table = QTableWidget(0, 9)
         self.estimate_table.setHorizontalHeaderLabels(
@@ -535,9 +558,11 @@ class EstimatorMainWindow(QMainWindow):
             ]
         )
         self.estimate_table.setObjectName("dataTable")
-        self.estimate_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.estimate_table.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
         self.configure_table_sizing(self.estimate_table)
-        self.estimate_page.layout.addWidget(self.estimate_table)
+        self.estimate_page.content_layout.addWidget(self.estimate_table)
 
         export_actions = QHBoxLayout()
         export_actions.addStretch()
@@ -551,7 +576,7 @@ class EstimatorMainWindow(QMainWindow):
         export_actions.addWidget(self.export_pdf_button)
         export_actions.addWidget(self.export_csv_button)
         export_actions.addWidget(self.finalize_button)
-        self.estimate_page.layout.addLayout(export_actions)
+        self.estimate_page.content_layout.addLayout(export_actions)
 
     def _connect_actions(self) -> None:
         self.nav_buttons.idClicked.connect(self.pages.setCurrentIndex)
@@ -579,11 +604,11 @@ class EstimatorMainWindow(QMainWindow):
         self.export_pdf_button.clicked.connect(self.export_pdf)
 
     def configure_table_sizing(self, table: QTableWidget) -> None:
-        table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        table.setTextElideMode(Qt.ElideNone)
+        table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        table.setTextElideMode(Qt.TextElideMode.ElideNone)
         table.setWordWrap(False)
         header = table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setResizeContentsPrecision(-1)
         header.setMinimumHeight(34)
         table.resizeColumnsToContents()
@@ -839,7 +864,7 @@ class EstimatorMainWindow(QMainWindow):
             "Cancellation requested; waiting for the current page operation."
         )
 
-    def _finish_processing(self, result: Mapping[str, object]) -> None:
+    def _finish_processing(self, result: _PlanProcessingResult) -> None:
         project_id = self.current_project_id
         if project_id is None:
             return
@@ -1007,20 +1032,27 @@ class EstimatorMainWindow(QMainWindow):
     def _review_item_changed(self, item: QTableWidgetItem) -> None:
         if self._updating_review or item.column() not in (0, 1, 2):
             return
-        id_item = self.review_table.item(item.row(), 0)
+        name_item = self.review_table.item(item.row(), 0)
+        value_item = self.review_table.item(item.row(), 1)
+        unit_item = self.review_table.item(item.row(), 2)
         status_item = self.review_table.item(item.row(), 5)
-        if id_item is None or status_item is None:
+        if (
+            name_item is None
+            or value_item is None
+            or unit_item is None
+            or status_item is None
+        ):
             return
-        measurement_id = str(id_item.data(Qt.ItemDataRole.UserRole))
+        measurement_id = str(name_item.data(Qt.ItemDataRole.UserRole))
         self._updating_review = True
         status_item.setText("Needs confirmation")
         self._updating_review = False
         try:
             self.store.update_measurement(
                 measurement_id,
-                name=self.review_table.item(item.row(), 0).text().strip(),
-                value=self.review_table.item(item.row(), 1).text().strip(),
-                unit=self.review_table.item(item.row(), 2).text().strip(),
+                name=name_item.text().strip(),
+                value=value_item.text().strip(),
+                unit=unit_item.text().strip(),
                 status="Needs confirmation",
             )
             self._invalidate_estimate()
@@ -1044,7 +1076,12 @@ class EstimatorMainWindow(QMainWindow):
                 value_item = self.review_table.item(row, 1)
                 unit_item = self.review_table.item(row, 2)
                 status_item = self.review_table.item(row, 5)
-                if not all((name_item, value_item, unit_item, status_item)):
+                if (
+                    name_item is None
+                    or value_item is None
+                    or unit_item is None
+                    or status_item is None
+                ):
                     continue
                 if not name_item.text().strip() or not value_item.text().strip():
                     self._show_error(
@@ -1101,6 +1138,17 @@ class EstimatorMainWindow(QMainWindow):
         value = self.review_table.item(row, 1)
         unit = self.review_table.item(row, 2)
         source = self.review_table.item(row, 3)
+        if (
+            evidence is None
+            or label is None
+            or value is None
+            or unit is None
+            or source is None
+        ):
+            self.review_details.setText(
+                "The selected measurement details are unavailable."
+            )
+            return
         self.review_details.setText(
             f"{label.text()}: {value.text()} {unit.text()} — "
             f"{source.text()}. {evidence.text()}"
@@ -1380,30 +1428,35 @@ class EstimatorMainWindow(QMainWindow):
             QMessageBox.information(self, "Calculation Details", assumptions.text())
 
     def open_source_plan(self) -> None:
-        if self._require_project() is None:
+        project_id = self._require_project()
+        if project_id is None:
             return
         source_path: str | None = None
         source_page: str | None = None
         rows = self._selected_measurement_rows()
         if rows:
-            measurement_id = str(
-                self.review_table.item(rows[0], 0).data(Qt.ItemDataRole.UserRole)
-            )
-            measurement = next(
-                (
-                    record
-                    for record in self.store.list_measurements(self.current_project_id)
-                    if record["id"] == measurement_id
-                ),
-                None,
-            )
-            if measurement is not None:
-                source_path = measurement["source_path"]
-                source_page = str(measurement["source_page"] or "")
+            id_item = self.review_table.item(rows[0], 0)
+            if id_item is not None:
+                measurement_id = str(id_item.data(Qt.ItemDataRole.UserRole))
+                measurement = next(
+                    (
+                        record
+                        for record in self.store.list_measurements(project_id)
+                        if record["id"] == measurement_id
+                    ),
+                    None,
+                )
+                if measurement is not None:
+                    path_value = measurement["source_path"]
+                    if isinstance(path_value, str):
+                        source_path = path_value
+                    source_page = str(measurement["source_page"] or "")
         if not source_path:
             selected = self.plan_list.currentItem()
             if selected is not None:
-                source_path = str(selected.data(Qt.ItemDataRole.UserRole + 1))
+                selected_path = selected.data(Qt.ItemDataRole.UserRole + 1)
+                if isinstance(selected_path, str):
+                    source_path = selected_path
         if not source_path or not Path(source_path).is_file():
             self._show_info("Select a measurement or source plan file first.")
             return
@@ -1432,7 +1485,10 @@ class EstimatorMainWindow(QMainWindow):
         self.theme_button.setText(
             "Switch to Light Theme" if theme == "dark" else "Switch to Dark Theme"
         )
-        QApplication.instance().setStyleSheet(self.theme_stylesheet(theme))
+        application = QApplication.instance()
+        if not isinstance(application, QApplication):
+            raise RuntimeError("The Qt application is not initialized.")
+        application.setStyleSheet(self.theme_stylesheet(theme))
 
     def theme_stylesheet(self, theme: str) -> str:
         if theme == "dark":

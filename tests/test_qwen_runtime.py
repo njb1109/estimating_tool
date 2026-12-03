@@ -1,7 +1,7 @@
 import unittest
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from estimating_tool.model_adapter import (
     LocalModelUnavailableError,
@@ -76,6 +76,40 @@ class ParseObservationResponseTests(unittest.TestCase):
                         model_load.call_args.kwargs["dtype"],
                         expected_dtype,
                     )
+
+    def test_greedy_generation_clears_sampling_only_config_values(self) -> None:
+        from transformers import GenerationConfig
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            model_path = Path(temp_dir)
+            (model_path / "config.json").touch()
+            (model_path / "model.safetensors").touch()
+            original_config = GenerationConfig(
+                do_sample=True,
+                temperature=0.7,
+                top_p=0.8,
+                top_k=20,
+            )
+            model = MagicMock()
+            model.generation_config = original_config
+            model.to.return_value = model
+
+            with patch("transformers.AutoProcessor.from_pretrained"):
+                with patch(
+                    "transformers.Qwen3VLForConditionalGeneration.from_pretrained",
+                    return_value=model,
+                ):
+                    runtime = Qwen3VLRuntime(model_path)
+
+        self.assertIsNot(runtime._generation_config, original_config)
+        self.assertFalse(runtime._generation_config.do_sample)
+        self.assertIsNone(runtime._generation_config.temperature)
+        self.assertIsNone(runtime._generation_config.top_p)
+        self.assertIsNone(runtime._generation_config.top_k)
+        self.assertTrue(original_config.do_sample)
+        self.assertEqual(original_config.temperature, 0.7)
+        self.assertEqual(original_config.top_p, 0.8)
+        self.assertEqual(original_config.top_k, 20)
 
 
 if __name__ == "__main__":

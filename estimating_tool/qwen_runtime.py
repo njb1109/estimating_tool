@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import time
@@ -83,6 +84,13 @@ class Qwen3VLRuntime:
                 dtype=inference_dtype,
             ).to("cpu")
             self._model.eval()
+            self._generation_config = copy.deepcopy(
+                self._model.generation_config
+            )
+            self._generation_config.do_sample = False
+            self._generation_config.temperature = None
+            self._generation_config.top_p = None
+            self._generation_config.top_k = None
         except ImportError as error:
             raise LocalModelUnavailableError(
                 "Local AI dependencies are incomplete. Install them with "
@@ -140,8 +148,8 @@ class Qwen3VLRuntime:
         with self._torch.inference_mode():
             generated_ids = self._model.generate(
                 **inputs,
+                generation_config=self._generation_config,
                 max_new_tokens=_MAX_NEW_TOKENS,
-                do_sample=False,
                 stopping_criteria=stopping_criteria,
             )
         if deadline_criteria.expired or time.monotonic() >= deadline:

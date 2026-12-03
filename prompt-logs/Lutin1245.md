@@ -268,3 +268,10 @@
 
 **Summary of response:** Profiled the offline image-analysis path and optimized CPU inference with hardware-gated BF16 plus a smaller model input cap. The same synthetic plan produced the same four candidates in 141.1 seconds instead of 288.91 seconds.
 **Files changed:** estimating_tool/qwen_runtime.py, tests/test_qwen_runtime.py, prompt-logs/Lutin1245.md
+
+## 2026-12-02 17:56
+**Prompt:**
+> write and change code to resolve this issue: The following generation flags are not valid and may be ignored: ['temperature', 'top_p', 'top_k']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+
+**Summary of response:** Kept deterministic greedy generation while clearing unused sampling parameters on a copy of the model generation config. All 31 tests and spec calculation cases A–D passed; an offline check confirmed the cited warning is absent, though its minimal synthetic plan produced an unsupported observation and the model emitted a separate config-default notice.
+**Files changed:** estimating_tool/qwen_runtime.py, tests/test_qwen_runtime.py, prompt-logs/Lutin1245.md

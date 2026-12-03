@@ -9,7 +9,12 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QGraphicsDropShadowEffect,
+    QMessageBox,
+)
 
 from estimating_tool.app import EstimatorMainWindow
 from estimating_tool.interactive_app import (
@@ -139,13 +144,36 @@ class AppInteractionTests(unittest.TestCase):
 
     def test_buttons_create_edit_recalculate_finalize_and_export(self) -> None:
         project_id = self._create_project()
-        project_label = f"Acceptance Project ({project_id[:8]})"
+        self.window.store.create_project("Another Project")
+        self.window.refresh_recent_projects()
+        self.window.pages.setCurrentWidget(self.window.project_page)
+
+        selected_row = -1
+        for row in range(self.window.recent_projects.rowCount()):
+            item = self.window.recent_projects.item(row, 0)
+            if item is not None and item.data(Qt.ItemDataRole.UserRole) == project_id:
+                selected_row = row
+                break
+        self.assertGreaterEqual(selected_row, 0)
+        self.assertFalse(self.window.open_project_button.isEnabled())
+        self.assertIsNone(self.window.open_project_button.graphicsEffect())
+        self.window.recent_projects.selectRow(selected_row)
+        self.app.processEvents()
+        self.assertTrue(self.window.open_project_button.isEnabled())
+        effect = self.window.open_project_button.graphicsEffect()
+        self.assertIsInstance(effect, QGraphicsDropShadowEffect)
+        if isinstance(effect, QGraphicsDropShadowEffect):
+            self.assertGreater(effect.blurRadius(), 0)
+
         with patch(
             "estimating_tool.interactive_app.QInputDialog.getItem",
-            return_value=(project_label, True),
-        ):
+        ) as get_item:
             self.window.open_project_button.click()
+        get_item.assert_not_called()
         self.assertEqual(self.window.current_project_id, project_id)
+        self.assertIs(self.window.pages.currentWidget(), self.window.review_page)
+        self.assertFalse(self.window.open_project_button.isEnabled())
+        self.assertIsNone(self.window.open_project_button.graphicsEffect())
 
         self._enter_measurement("Slab length", "20", "ft")
         self._enter_measurement("Slab width", "30", "ft")

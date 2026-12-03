@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Mapping, Sequence, TypedDict
 
 from PySide6.QtCore import QObject, QSettings, Qt, QThread, QUrl, Signal, QStandardPaths
-from PySide6.QtGui import QDesktopServices, QTextDocument
+from PySide6.QtGui import QColor, QDesktopServices, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QFrame,
+    QGraphicsDropShadowEffect,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
@@ -493,6 +494,7 @@ class EstimatorMainWindow(QMainWindow):
         self.create_project_button = QPushButton("Create New Project")
         self.create_project_button.setObjectName("primaryButton")
         self.open_project_button = QPushButton("Open Project")
+        self.open_project_button.setEnabled(False)
         self.delete_project_button = QPushButton("Delete Current Project")
         self.delete_project_button.setEnabled(False)
         actions_layout.addWidget(self.create_project_button)
@@ -679,9 +681,11 @@ class EstimatorMainWindow(QMainWindow):
         self.nav_buttons.idClicked.connect(self.pages.setCurrentIndex)
         self.theme_button.clicked.connect(self.toggle_theme)
         self.create_project_button.clicked.connect(self.create_project)
-        self.open_project_button.clicked.connect(self.open_project_dialog)
+        self.open_project_button.clicked.connect(self.open_selected_project)
         self.delete_project_button.clicked.connect(self.delete_current_project)
-        self.recent_projects.cellDoubleClicked.connect(self._open_recent_project)
+        self.recent_projects.itemSelectionChanged.connect(
+            self._project_selection_changed
+        )
         self.add_files_button.clicked.connect(self.add_plan_files)
         self.remove_plan_button.clicked.connect(self.remove_selected_plans)
         self.move_plan_up_button.clicked.connect(lambda: self.move_selected_plan(-1))
@@ -719,37 +723,41 @@ class EstimatorMainWindow(QMainWindow):
             return
         try:
             project = self.store.create_project(name)
-            self._load_project(str(project["id"]))
-            self.pages.setCurrentIndex(1)
+            if self._load_project(str(project["id"])):
+                self.pages.setCurrentIndex(1)
         except (OSError, sqlite3.Error) as error:
             self._show_error(f"Could not create project: {error}")
 
-    def open_project_dialog(self) -> None:
-        try:
-            projects = self.store.list_projects()
-        except sqlite3.Error as error:
-            self._show_error(f"Could not list saved projects: {error}")
-            return
-        if not projects:
-            self._show_info("No saved projects are available. Create a new project first.")
-            return
-        labels = [
-            f"{project['name']} ({str(project['id'])[:8]})"
-            for project in projects
-        ]
-        selected, accepted = QInputDialog.getItem(
-            self, "Open Project", "Select a project:", labels, 0, False
-        )
-        if accepted:
-            project = projects[labels.index(selected)]
-            self._load_project(str(project["id"]))
+    def _project_selection_changed(self) -> None:
+        selected = bool(self.recent_projects.selectionModel().selectedRows())
+        self.open_project_button.setEnabled(selected)
+        effect = self.open_project_button.graphicsEffect()
+        if selected and effect is None:
+            glow = QGraphicsDropShadowEffect(self.open_project_button)
+            glow.setBlurRadius(22)
+            glow.setColor(QColor(37, 99, 235, 190))
+            glow.setOffset(0, 0)
+            self.open_project_button.setGraphicsEffect(glow)
+        elif not selected and effect is not None:
+            self.open_project_button.setGraphicsEffect(None)
 
-    def _open_recent_project(self, row: int, _: int) -> None:
-        item = self.recent_projects.item(row, 0)
-        if item is not None:
-            self._load_project(str(item.data(Qt.ItemDataRole.UserRole)))
+    def open_selected_project(self) -> None:
+        selected_rows = self.recent_projects.selectionModel().selectedRows()
+        if not selected_rows:
+            return
+        name_item = self.recent_projects.item(selected_rows[0].row(), 0)
+        if name_item is None:
+            self._show_error("The selected project is no longer available.")
+            return
+        project_id = name_item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(project_id, str) or not project_id:
+            self._show_error("The selected project has an invalid identifier.")
+            return
+        if self._load_project(project_id):
+            self.recent_projects.clearSelection()
+            self.pages.setCurrentWidget(self.review_page)
 
-    def _load_project(self, project_id: str) -> None:
+    def _load_project(self, project_id: str) -> bool:
         try:
             project = self.store.get_project(project_id)
             self.current_project_id = project_id
@@ -760,8 +768,10 @@ class EstimatorMainWindow(QMainWindow):
             self._render_saved_estimate(project)
             self._update_project_status()
             self.refresh_recent_projects()
+            return True
         except (OSError, sqlite3.Error, KeyError) as error:
             self._show_error(f"Could not open project: {error}")
+            return False
 
     def delete_current_project(self) -> None:
         if self.current_project_id is None:

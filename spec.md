@@ -318,7 +318,7 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
 ## Screens
 - **Project and upload:** Create or open a local project, choose a PDF or image set, and add plan notes or clarifications.
 - **Processing:** Show progress while pages are prepared and analyzed. Allow cancellation and report unsupported or unreadable files clearly.
-- **Review:** Show extracted measurements, material callouts, source-page references, confidence/evidence notes, and clarification requests. Do not embed the uploaded plan set in the application. Provide an action to open the source PDF or image in the operating system's external viewer, with the relevant page reference when supported. Let the estimator edit values and rerun calculations.
+- **Review:** Show extracted measurements, material callouts, source-page references, confidence/evidence notes, and clarification requests. Do not embed the uploaded plan set in the application. Provide an action to open the source PDF or image in the operating system's external viewer, with the relevant page reference when supported. Let the estimator edit values and rerun calculations. Confirming selected measurements automatically recalculates and opens the estimate; incomplete items remain flagged and cannot be finalized.
 - **Estimate:** Show grouped itemized quantities, units, assumptions, incomplete items, and export actions for PDF and CSV. Let the estimator finalize only when required inputs are resolved.
 
 ## Platform and Structure

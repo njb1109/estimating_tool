@@ -1042,7 +1042,8 @@ class EstimatorMainWindow(QMainWindow):
                 status_item.setText("Confirmed")
                 self._updating_review = False
             self._invalidate_estimate()
-            self.refresh_recent_projects()
+            if self._recalculate(show_empty_notice=False):
+                self.pages.setCurrentWidget(self.estimate_page)
         except (sqlite3.Error, KeyError) as error:
             self._refresh_review_table()
             self._show_error(f"Could not confirm the selected measurements: {error}")
@@ -1091,9 +1092,12 @@ class EstimatorMainWindow(QMainWindow):
         )
 
     def recalculate(self) -> None:
+        self._recalculate(show_empty_notice=True)
+
+    def _recalculate(self, *, show_empty_notice: bool) -> bool:
         project_id = self._require_project()
         if project_id is None:
-            return
+            return False
         try:
             measurements = self.store.list_measurements(project_id)
             result = build_estimate(measurements)
@@ -1103,12 +1107,15 @@ class EstimatorMainWindow(QMainWindow):
             self._render_estimate(result)
             if not result.lines:
                 self.estimate_status_value.setText("No calculable measurements")
-                self._show_info(
-                    "No supported estimate inputs are available yet. Enter or confirm the required measurements."
-                )
+                if show_empty_notice:
+                    self._show_info(
+                        "No supported estimate inputs are available yet. Enter or confirm the required measurements."
+                    )
             self.refresh_recent_projects()
+            return True
         except (sqlite3.Error, ValueError) as error:
             self._show_error(f"Could not recalculate the estimate: {error}")
+            return False
 
     def _render_saved_estimate(self, project: Mapping[str, object]) -> None:
         try:

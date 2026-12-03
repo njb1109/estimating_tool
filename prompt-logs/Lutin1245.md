@@ -282,3 +282,10 @@
 
 **Summary of response:** Reproduced the attached plan failure: model output reached its token limit with repeated observations and incomplete JSON. Added bounded generation, strict JSON completion/recovery, cleaned generation settings during model loading, and duplicate filtering. The attached plan now processes without page failures, producing two review-only observations; all 34 tests and spec cases A–D pass.
 **Files changed:** estimating_tool/qwen_runtime.py, tests/test_qwen_runtime.py, prompt-logs/Lutin1245.md
+
+## 2026-12-02 20:12
+**Prompt:**
+> the app does not seem to run after confirming lengths make it so that the process will continue the estimate after the confirmations are inputes
+
+**Summary of response:** Updated confirmation flow to automatically recalculate and open the Estimate view. Partial inputs remain marked incomplete and cannot be finalized; added interaction coverage for complete and incomplete confirmations and documented the behavior in spec.md. All 37 tests and spec calculation cases A–D pass.
+**Files changed:** estimating_tool/interactive_app.py, tests/test_app_interactions.py, spec.md, prompt-logs/Lutin1245.md

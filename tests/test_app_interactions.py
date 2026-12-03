@@ -77,7 +77,7 @@ class AppInteractionTests(unittest.TestCase):
         self.assertFalse(self.window.finalize_button.isEnabled())
         self.window.review_table.selectRow(0)
         self.window.confirm_measurement_button.click()
-        self.window.recalculate_button.click()
+        self.assertEqual(self.window.pages.currentIndex(), 3)
         self.assertTrue(self.window.finalize_button.isEnabled())
 
         with patch(
@@ -122,6 +122,34 @@ class AppInteractionTests(unittest.TestCase):
         self.assertIsNone(self.window.current_project_id)
         self.assertFalse(self.window.export_csv_button.isEnabled())
         self.assertFalse(self.window.export_pdf_button.isEnabled())
+
+    def test_confirming_partial_measurement_opens_incomplete_estimate(self) -> None:
+        project_id = self._create_project()
+        self.window.store.add_measurement(
+            project_id,
+            name="Slab length",
+            value="20",
+            unit="ft",
+            source_page=None,
+            source_path=None,
+            evidence="Dimension label visible.",
+            confidence="Uncalibrated",
+            status="Needs confirmation",
+        )
+        self.window._refresh_review_table()
+        self.window.review_table.selectRow(0)
+
+        with patch.object(self.window, "_show_info") as show_info:
+            self.window.confirm_measurement_button.click()
+
+        self.assertEqual(self.window.pages.currentIndex(), 3)
+        self.assertEqual(self.window.estimate_table.rowCount(), 1)
+        self.assertEqual(
+            self.window.estimate_table.item(0, 8).text(),
+            "Incomplete",
+        )
+        self.assertFalse(self.window.finalize_button.isEnabled())
+        show_info.assert_not_called()
 
     def test_plan_upload_and_remove_buttons_update_local_project(self) -> None:
         project_id = self._create_project()

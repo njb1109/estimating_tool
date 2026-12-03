@@ -1,5 +1,6 @@
 import os
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -7,10 +8,16 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from estimating_tool.app import EstimatorMainWindow
-from estimating_tool.interactive_app import MeasurementDialog
+from estimating_tool.interactive_app import (
+    AnalysisWorker,
+    MeasurementDialog,
+    PageSelectionDialog,
+)
+from estimating_tool.plan_preprocessing import PreparedPage, PreprocessingResult
 
 
 class AppInteractionTests(unittest.TestCase):
@@ -50,6 +57,86 @@ class AppInteractionTests(unittest.TestCase):
         ):
             self.window.add_measurement_button.click()
 
+    def test_page_selection_requires_an_explicit_page_choice(self) -> None:
+        pages = (
+            PreparedPage(Path("plans.pdf"), 1, Path("page1.png"), 100, 100),
+            PreparedPage(Path("plans.pdf"), 2, Path("page2.png"), 100, 100),
+        )
+        dialog = PageSelectionDialog(self.window, pages)
+
+        self.assertEqual(dialog.selected_pages(), ())
+        self.assertFalse(dialog._accept_button.isEnabled())
+
+        selected_item = dialog.page_list.item(1)
+        self.assertIsNotNone(selected_item)
+        assert selected_item is not None
+        selected_item.setCheckState(Qt.CheckState.Checked)
+
+        self.assertEqual(dialog.selected_pages(), (pages[1],))
+        self.assertTrue(dialog._accept_button.isEnabled())
+
+    def test_analysis_worker_analyzes_only_selected_pages(self) -> None:
+        pages = (
+            PreparedPage(Path("plans.pdf"), 1, Path("page1.png"), 100, 100),
+            PreparedPage(Path("plans.pdf"), 2, Path("page2.png"), 100, 100),
+        )
+        analyzed_pages: list[PreparedPage] = []
+
+        class FakeAdapter:
+            def analyze_page(self, page: PreparedPage) -> tuple[()]:
+                analyzed_pages.append(page)
+                return ()
+
+        adapter = FakeAdapter()
+        worker = AnalysisWorker(
+            [Path("plans.pdf")],
+            Path("prepared"),
+            threading.Event(),
+        )
+        results: list[object] = []
+        worker.pages_prepared.connect(
+            lambda _: worker.set_selected_pages((pages[1],))
+        )
+        worker.completed.connect(results.append)
+
+        with (
+            patch(
+                "estimating_tool.interactive_app.prepare_plan_pages",
+                return_value=PreprocessingResult(pages, ()),
+            ),
+            patch("estimating_tool.interactive_app.Qwen3VLRuntime"),
+            patch(
+                "estimating_tool.interactive_app.LocalModelAdapter",
+                return_value=adapter,
+            ),
+        ):
+            worker.run()
+
+        self.assertEqual(analyzed_pages, [pages[1]])
+        self.assertEqual(len(results), 1)
+
+    def test_cancelling_page_selection_skips_model_inference(self) -> None:
+        pages = (
+            PreparedPage(Path("plans.pdf"), 1, Path("page1.png"), 100, 100),
+        )
+        worker = AnalysisWorker(
+            [Path("plans.pdf")],
+            Path("prepared"),
+            threading.Event(),
+        )
+        worker.pages_prepared.connect(lambda _: worker.set_selected_pages(()))
+
+        with (
+            patch(
+                "estimating_tool.interactive_app.prepare_plan_pages",
+                return_value=PreprocessingResult(pages, ()),
+            ),
+            patch("estimating_tool.interactive_app.LocalModelAdapter") as adapter,
+        ):
+            worker.run()
+
+        adapter.assert_not_called()
+
     def test_buttons_create_edit_recalculate_finalize_and_export(self) -> None:
         project_id = self._create_project()
         project_label = f"Acceptance Project ({project_id[:8]})"
@@ -71,13 +158,19 @@ class AppInteractionTests(unittest.TestCase):
             self.window.estimate_progress.format(),
             "Recalculation complete",
         )
+        estimate_item = self.window.estimate_table.item(0, 4)
+        self.assertIsNotNone(estimate_item)
+        assert estimate_item is not None
         self.assertEqual(
-            self.window.estimate_table.item(0, 4).text(),
+            estimate_item.text(),
             "206 ft³ / 7.63 yd³",
         )
 
         self.window.pages.setCurrentWidget(self.window.review_page)
-        self.window.review_table.item(0, 1).setText("25")
+        value_item = self.window.review_table.item(0, 1)
+        self.assertIsNotNone(value_item)
+        assert value_item is not None
+        value_item.setText("25")
         self.assertFalse(self.window.finalize_button.isEnabled())
         self.assertEqual(self.window.estimate_progress.value(), 0)
         self.assertEqual(
@@ -156,10 +249,10 @@ class AppInteractionTests(unittest.TestCase):
 
         self.assertEqual(self.window.pages.currentIndex(), 3)
         self.assertEqual(self.window.estimate_table.rowCount(), 1)
-        self.assertEqual(
-            self.window.estimate_table.item(0, 8).text(),
-            "Incomplete",
-        )
+        status_item = self.window.estimate_table.item(0, 8)
+        self.assertIsNotNone(status_item)
+        assert status_item is not None
+        self.assertEqual(status_item.text(), "Incomplete")
         self.assertFalse(self.window.finalize_button.isEnabled())
         show_info.assert_not_called()
 

@@ -96,6 +96,7 @@ class _PlanProcessingResult(TypedDict):
     failures: tuple[PageFailure, ...]
     error: str
     cancelled: bool
+    selection_cancelled: bool
 
 
 class SectionHeader(QFrame):
@@ -194,8 +195,61 @@ class MeasurementDialog(QDialog):
         self.page.setValue(1 if self.source.itemData(index) else 0)
 
 
+class PageSelectionDialog(QDialog):
+    def __init__(self, parent: QWidget, pages: Sequence[PreparedPage]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Select Plan Pages")
+        self.resize(620, 420)
+
+        layout = QVBoxLayout(self)
+        instructions = QLabel(
+            "Choose the plan pages to analyze for this estimate. "
+            "Unselected pages will be skipped."
+        )
+        instructions.setWordWrap(True)
+        layout.addWidget(instructions)
+
+        self.page_list = QListWidget()
+        self._page_items: list[tuple[QListWidgetItem, PreparedPage]] = []
+        for page in pages:
+            item = QListWidgetItem(
+                f"{page.source_path.name} — Page {page.source_page}"
+            )
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
+            self.page_list.addItem(item)
+            self._page_items.append((item, page))
+        self.page_list.itemChanged.connect(self._update_accept_button)
+        layout.addWidget(self.page_list)
+
+        self.button_box = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        self._accept_button = self.button_box.button(
+            QDialogButtonBox.StandardButton.Ok
+        )
+        if self._accept_button is None:
+            raise RuntimeError("The page-selection dialog has no accept button.")
+        self._accept_button.setEnabled(False)
+        self.button_box.accepted.connect(self.accept)
+        self.button_box.rejected.connect(self.reject)
+        layout.addWidget(self.button_box)
+
+    def selected_pages(self) -> tuple[PreparedPage, ...]:
+        return tuple(
+            page
+            for item, page in self._page_items
+            if item.checkState() == Qt.CheckState.Checked
+        )
+
+    def _update_accept_button(self, _: QListWidgetItem) -> None:
+        self._accept_button.setEnabled(bool(self.selected_pages()))
+
+
 class AnalysisWorker(QObject):
     progress = Signal(int, str)
+    pages_prepared = Signal(object)
     completed = Signal(object)
 
     def __init__(
@@ -208,6 +262,12 @@ class AnalysisWorker(QObject):
         self.sources = tuple(sources)
         self.prepared_dir = prepared_dir
         self.cancel_event = cancel_event
+        self._page_selection_ready = threading.Event()
+        self._selected_pages: tuple[PreparedPage, ...] = ()
+
+    def set_selected_pages(self, pages: Sequence[PreparedPage]) -> None:
+        self._selected_pages = tuple(pages)
+        self._page_selection_ready.set()
 
     def run(self) -> None:
         try:
@@ -220,6 +280,7 @@ class AnalysisWorker(QObject):
                     "failures": (),
                     "error": f"Could not prepare local plan pages: {error}",
                     "cancelled": False,
+                    "selection_cancelled": False,
                 }
             )
             return
@@ -232,6 +293,7 @@ class AnalysisWorker(QObject):
                     "failures": tuple(failures),
                     "error": "",
                     "cancelled": True,
+                    "selection_cancelled": False,
                 }
             )
             return
@@ -243,6 +305,39 @@ class AnalysisWorker(QObject):
                     "failures": tuple(failures),
                     "error": "No readable plan pages were found.",
                     "cancelled": False,
+                    "selection_cancelled": False,
+                }
+            )
+            return
+
+        self.pages_prepared.emit(prepared.pages)
+        while not self._page_selection_ready.wait(0.1):
+            if self.cancel_event.is_set():
+                break
+        if self.cancel_event.is_set():
+            self.completed.emit(
+                {
+                    "pages": prepared.pages,
+                    "candidates": (),
+                    "failures": tuple(failures),
+                    "error": "",
+                    "cancelled": True,
+                    "selection_cancelled": False,
+                }
+            )
+            return
+        selected_pages = tuple(
+            page for page in self._selected_pages if page in prepared.pages
+        )
+        if not selected_pages:
+            self.completed.emit(
+                {
+                    "pages": prepared.pages,
+                    "candidates": (),
+                    "failures": tuple(failures),
+                    "error": "",
+                    "cancelled": True,
+                    "selection_cancelled": True,
                 }
             )
             return
@@ -257,14 +352,15 @@ class AnalysisWorker(QObject):
                     "failures": tuple(failures),
                     "error": str(error),
                     "cancelled": False,
+                    "selection_cancelled": False,
                 }
             )
             return
 
         candidates: list[tuple[CandidateObservation, Path]] = []
         cancelled = False
-        page_count = len(prepared.pages)
-        for index, page in enumerate(prepared.pages):
+        page_count = len(selected_pages)
+        for index, page in enumerate(selected_pages):
             if self.cancel_event.is_set():
                 cancelled = True
                 break
@@ -295,11 +391,12 @@ class AnalysisWorker(QObject):
 
         self.completed.emit(
             {
-                "pages": prepared.pages,
+                "pages": selected_pages,
                 "candidates": tuple(candidates),
                 "failures": tuple(failures),
                 "error": "",
                 "cancelled": cancelled or self.cancel_event.is_set(),
+                "selection_cancelled": False,
             }
         )
 
@@ -829,6 +926,7 @@ class EstimatorMainWindow(QMainWindow):
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
         worker.progress.connect(self._update_processing_progress)
+        worker.pages_prepared.connect(self._select_pages_for_processing)
         worker.completed.connect(self._finish_processing)
         worker.completed.connect(thread.quit)
         thread.finished.connect(worker.deleteLater)
@@ -848,8 +946,31 @@ class EstimatorMainWindow(QMainWindow):
             button.setEnabled(False)
         self.cancel_processing_button.setEnabled(True)
         self.processing_progress.setValue(0)
-        self.processing_status.setText("Preparing and analyzing plans locally")
+        self.processing_status.setText("Preparing plan pages for your selection")
         thread.start()
+
+    def _select_pages_for_processing(
+        self,
+        pages: tuple[PreparedPage, ...],
+    ) -> None:
+        worker = self._analysis_worker
+        if worker is None:
+            if self._cancel_event is not None:
+                self._cancel_event.set()
+            self._show_error("Page selection is unavailable; processing was cancelled.")
+            return
+
+        dialog = PageSelectionDialog(self, pages)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            selected_pages = dialog.selected_pages()
+            if selected_pages:
+                self.processing_progress.setValue(0)
+                self.processing_status.setText(
+                    f"Analyzing {len(selected_pages)} selected plan pages locally"
+                )
+            worker.set_selected_pages(selected_pages)
+        else:
+            worker.set_selected_pages(())
 
     def _update_processing_progress(self, progress: int, status: str) -> None:
         self.processing_progress.setValue(progress)
@@ -905,9 +1026,14 @@ class EstimatorMainWindow(QMainWindow):
         ]
         if result["cancelled"]:
             self.processing_progress.setValue(0)
-            self.processing_status.setText(
-                "Processing cancelled. Existing project data was preserved."
-            )
+            if result["selection_cancelled"]:
+                self.processing_status.setText(
+                    "Page selection cancelled. No plan pages were analyzed."
+                )
+            else:
+                self.processing_status.setText(
+                    "Processing cancelled. Existing project data was preserved."
+                )
         elif result["error"]:
             self.processing_progress.setValue(100)
             self.processing_status.setText(

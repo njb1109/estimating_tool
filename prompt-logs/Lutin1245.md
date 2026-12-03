@@ -323,3 +323,12 @@
 
 **Summary of response:** Resolved all Pylance diagnostics in interactive_app.py by clarifying Qt layout and enum usage, validating Qt application/theme state, typing the processing result contract, and guarding optional table items and stored paths.
 **Files changed:** estimating_tool/interactive_app.py, prompt-logs/Lutin1245.md
+
+## 2026-12-02 21:08 (local time)
+**Prompt:**
+> Don't analyze all the pages but ask the user which pages should be used to create the estimate
+>
+> Attached file: estimating_tool/qwen_runtime.py
+
+**Summary of response:** Added an explicit page-selection step before local model inference. The checklist starts with no pages selected, and only chosen prepared pages are passed to the model; cancelling selection skips inference.
+**Files changed:** estimating_tool/interactive_app.py, tests/test_app_interactions.py, spec.md, prompt-logs/Lutin1245.md

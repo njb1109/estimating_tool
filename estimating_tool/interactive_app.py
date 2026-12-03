@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Mapping, Sequence, TypedDict
 
 from PySide6.QtCore import QObject, QSettings, Qt, QThread, QUrl, Signal, QStandardPaths
-from PySide6.QtGui import QColor, QDesktopServices, QTextDocument
+from PySide6.QtGui import QColor, QDesktopServices, QMouseEvent, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -196,6 +196,36 @@ class MeasurementDialog(QDialog):
         self.page.setValue(1 if self.source.itemData(index) else 0)
 
 
+class PageSelectionListWidget(QListWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self._pressed_row: int | None = None
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        item = self.itemAt(event.position().toPoint())
+        if event.button() == Qt.MouseButton.LeftButton and item is not None:
+            self._pressed_row = self.row(item)
+            event.accept()
+            return
+        self._pressed_row = None
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        pressed_row = self._pressed_row
+        self._pressed_row = None
+        if event.button() == Qt.MouseButton.LeftButton and pressed_row is not None:
+            item = self.itemAt(event.position().toPoint())
+            if item is not None and self.row(item) == pressed_row:
+                item.setCheckState(
+                    Qt.CheckState.Unchecked
+                    if item.checkState() == Qt.CheckState.Checked
+                    else Qt.CheckState.Checked
+                )
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+
 class PageSelectionDialog(QDialog):
     def __init__(self, parent: QWidget, pages: Sequence[PreparedPage]) -> None:
         super().__init__(parent)
@@ -204,13 +234,14 @@ class PageSelectionDialog(QDialog):
 
         layout = QVBoxLayout(self)
         instructions = QLabel(
-            "Choose the plan pages to analyze for this estimate. "
-            "Unselected pages will be skipped."
+            "Click one or more pages to select them. Click a selected page again "
+            "to remove it. Choose Analyze Selected Pages to begin; unselected "
+            "pages will be skipped."
         )
         instructions.setWordWrap(True)
         layout.addWidget(instructions)
 
-        self.page_list = QListWidget()
+        self.page_list = PageSelectionListWidget()
         self._page_items: list[tuple[QListWidgetItem, PreparedPage]] = []
         for page in pages:
             item = QListWidgetItem(
@@ -232,6 +263,7 @@ class PageSelectionDialog(QDialog):
         )
         if self._accept_button is None:
             raise RuntimeError("The page-selection dialog has no accept button.")
+        self._accept_button.setText("Analyze Selected Pages")
         self._accept_button.setEnabled(False)
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)

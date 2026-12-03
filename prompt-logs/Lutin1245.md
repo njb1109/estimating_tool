@@ -395,3 +395,10 @@
 
 **Summary of response:** Replaced local inference with a consent-gated manual Claude.ai handoff: the user selects pages, reviews the exact selection, and uploads prepared copies themself after signing in. The full test suite and focused workflow tests pass; the empty-PDF test now uses a valid zero-page PDF fixture.
 **Files changed:** .gitignore, estimating_tool/interactive_app.py, estimating_tool/model_adapter.py (deleted), estimating_tool/observations.py (deleted), estimating_tool/plan_analysis.py (deleted), estimating_tool/plan_preprocessing.py, estimating_tool/project_store.py, estimating_tool/qwen_runtime.py (deleted), estimating_tool/plan_validation.py, prompt-logs/Lutin1245.md, requirements-local-ai.txt (deleted), spec.md, tests/test_app_interactions.py, tests/test_model_adapter.py (deleted), tests/test_observations.py (deleted), tests/test_plan_analysis.py (deleted), tests/test_plan_preprocessing.py, tests/test_project_store.py, tests/test_qwen_runtime.py (deleted), tests/test_plan_validation.py, tools/__init__.py (deleted), tools/analyze_plan.py (deleted), tools/download_local_model.py (deleted)
+
+## 2026-12-03 10:17 (local time)
+**Prompt:**
+> push and commit
+
+**Summary of response:** Paused before pulling, committing, or pushing because the index contains staged deletions of 17 tracked files, including application source, tests, and an export. Asked whether these deletions are intentional and should be committed.
+**Files changed:** prompt-logs/Lutin1245.md

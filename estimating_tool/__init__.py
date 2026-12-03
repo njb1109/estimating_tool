@@ -1,1 +1,0 @@
-"""Residential estimating desktop application."""

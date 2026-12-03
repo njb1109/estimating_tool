@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from estimating_tool.model_adapter import (
+    DEFAULT_LOCAL_MODEL_TIMEOUT_SECONDS,
     LocalModelAdapter,
     LocalModelTimeoutError,
     LocalModelUnavailableError,
@@ -63,6 +64,16 @@ class LocalModelAdapterTests(unittest.TestCase):
         self.assertEqual(runtime.called_with, (self.image_path, 30))
         self.assertFalse(hasattr(result[0], "confirmed"))
         self.assertIn("uncalibrated", result[0].evidence_note)
+
+    def test_adapter_uses_extended_local_inference_timeout_by_default(self) -> None:
+        runtime = FakeLocalRuntime([])
+
+        LocalModelAdapter(runtime).analyze_page(self.page)
+
+        self.assertEqual(
+            runtime.called_with,
+            (self.image_path, DEFAULT_LOCAL_MODEL_TIMEOUT_SECONDS),
+        )
 
     def test_adapter_rejects_wrong_page_or_model_version(self) -> None:
         wrong_page = dict(self.observation, source_page=1)

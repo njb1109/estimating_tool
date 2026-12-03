@@ -23,6 +23,8 @@ from estimating_tool.interactive_app import (
     MeasurementDialog,
     PageSelectionDialog,
 )
+from estimating_tool.model_adapter import LocalModelTimeoutError
+from estimating_tool.observations import CandidateObservation, ObservationType, Unit
 from estimating_tool.plan_preprocessing import PreparedPage, PreprocessingResult
 
 
@@ -179,6 +181,79 @@ class AppInteractionTests(unittest.TestCase):
 
         self.assertEqual(analyzed_pages, [pages[1]])
         self.assertEqual(len(results), 1)
+
+    def test_timed_out_page_keeps_successful_results_and_app_running(self) -> None:
+        project_id = self._create_project()
+        source = Path(self.temporary_directory.name) / "plans.pdf"
+        source.write_bytes(b"placeholder PDF")
+        plan = self.window.store.add_plan(project_id, source)
+        stored_source = Path(str(plan["path"]))
+        pages = (
+            PreparedPage(stored_source, 1, Path("page1.png"), 100, 100),
+            PreparedPage(stored_source, 2, Path("page2.png"), 100, 100),
+        )
+        candidate = CandidateObservation(
+            observation_type=ObservationType.DIMENSION,
+            value=20,
+            unit=Unit.FEET,
+            source_page=1,
+            source_region=None,
+            confidence=0.8,
+            evidence_note="Visible dimension label.",
+            model_version="fake-local-model",
+        )
+
+        class FakeAdapter:
+            def analyze_page(
+                self,
+                page: PreparedPage,
+            ) -> tuple[CandidateObservation, ...]:
+                if page.source_page == 2:
+                    raise LocalModelTimeoutError("Local vision processing timed out.")
+                return (candidate,)
+
+        class FakeSelectionDialog:
+            def __init__(self, *_: object) -> None:
+                pass
+
+            def exec(self) -> QDialog.DialogCode:
+                return QDialog.DialogCode.Accepted
+
+            def selected_pages(self) -> tuple[PreparedPage, ...]:
+                return pages
+
+        with (
+            patch(
+                "estimating_tool.interactive_app.prepare_plan_pages",
+                return_value=PreprocessingResult(pages, ()),
+            ),
+            patch("estimating_tool.interactive_app.Qwen3VLRuntime"),
+            patch(
+                "estimating_tool.interactive_app.LocalModelAdapter",
+                return_value=FakeAdapter(),
+            ),
+            patch(
+                "estimating_tool.interactive_app.PageSelectionDialog",
+                side_effect=FakeSelectionDialog,
+            ),
+            patch.object(self.window, "_show_warning") as show_warning,
+        ):
+            self.window.start_processing()
+            deadline = time.monotonic() + 10
+            while self.window._analysis_thread is not None and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(0.01)
+
+        self.assertIsNone(self.window._analysis_thread)
+        self.assertTrue(self.window.process_plans_button.isEnabled())
+        self.assertEqual(
+            [
+                (record["name"], record["value"], record["source_page"])
+                for record in self.window.store.list_measurements(project_id)
+            ],
+            [("Dimension", "20", 1)],
+        )
+        self.assertIn("page 2", show_warning.call_args.args[1])
 
     def test_cancelling_page_selection_skips_model_inference(self) -> None:
         pages = (

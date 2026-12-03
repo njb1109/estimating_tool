@@ -14,6 +14,9 @@ from estimating_tool.observations import (
 from estimating_tool.plan_preprocessing import PreparedPage
 
 
+DEFAULT_LOCAL_MODEL_TIMEOUT_SECONDS = 300.0
+
+
 class LocalModelUnavailableError(RuntimeError):
     """Raised by a runtime when its configured on-device model is unavailable."""
 
@@ -60,7 +63,7 @@ class LocalModelAdapter:
     def __init__(
         self,
         runtime: LocalVisionRuntime,
-        timeout_seconds: float = 120.0,
+        timeout_seconds: float = DEFAULT_LOCAL_MODEL_TIMEOUT_SECONDS,
     ) -> None:
         if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be a positive finite number.")

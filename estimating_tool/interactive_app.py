@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
 
 from estimating_tool.estimates import EstimateResult, build_estimate
 from estimating_tool.model_adapter import (
+    DEFAULT_LOCAL_MODEL_TIMEOUT_SECONDS,
     LocalModelAdapter,
     LocalModelTimeoutError,
     LocalModelUnavailableError,
@@ -376,7 +377,10 @@ class AnalysisWorker(QObject):
             return
 
         try:
-            adapter = LocalModelAdapter(Qwen3VLRuntime())
+            adapter = LocalModelAdapter(
+                Qwen3VLRuntime(),
+                timeout_seconds=DEFAULT_LOCAL_MODEL_TIMEOUT_SECONDS,
+            )
         except LocalModelUnavailableError as error:
             self.completed.emit(
                 {

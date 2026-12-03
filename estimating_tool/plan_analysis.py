@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Protocol, Sequence
 
 from estimating_tool.model_adapter import (
+    DEFAULT_LOCAL_MODEL_TIMEOUT_SECONDS,
     LocalModelAdapter,
     LocalModelTimeoutError,
     ModelOutputValidationError,
@@ -64,7 +65,7 @@ def analyze_plan_files(
     sources: Sequence[Path],
     prepared_output_dir: Path,
     model_path: Path = DEFAULT_MODEL_PATH,
-    timeout_seconds: float = 300.0,
+    timeout_seconds: float = DEFAULT_LOCAL_MODEL_TIMEOUT_SECONDS,
 ) -> PlanAnalysisResult:
     """Prepare files and analyze pages with the pinned local Qwen3-VL runtime."""
     preprocessing = prepare_plan_pages(sources, prepared_output_dir)

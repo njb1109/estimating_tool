@@ -64,6 +64,15 @@ class AppInteractionTests(unittest.TestCase):
         ):
             self.window.add_measurement_button.click()
 
+    def _select_project_row(self, project_id: str) -> int:
+        for row in range(self.window.recent_projects.rowCount()):
+            item = self.window.recent_projects.item(row, 0)
+            if item is not None and item.data(Qt.ItemDataRole.UserRole) == project_id:
+                self.window.recent_projects.selectRow(row)
+                self.app.processEvents()
+                return row
+        self.fail(f"Project {project_id} is missing from the project list.")
+
     def test_page_selection_requires_an_explicit_page_choice(self) -> None:
         pages = (
             PreparedPage(Path("plans.pdf"), 1, Path("page1.png"), 100, 100),
@@ -251,14 +260,40 @@ class AppInteractionTests(unittest.TestCase):
         self.assertTrue(pdf_path.is_file())
         self.assertTrue(pdf_path.read_bytes().startswith(b"%PDF"))
 
+        self.window.pages.setCurrentWidget(self.window.project_page)
+        self._select_project_row(project_id)
+        self.assertTrue(self.window.delete_project_button.isEnabled())
         with patch(
             "estimating_tool.interactive_app.QMessageBox.question",
             return_value=QMessageBox.StandardButton.Yes,
         ):
             self.window.delete_project_button.click()
         self.assertIsNone(self.window.current_project_id)
+        self.assertIs(self.window.pages.currentWidget(), self.window.project_page)
         self.assertFalse(self.window.export_csv_button.isEnabled())
         self.assertFalse(self.window.export_pdf_button.isEnabled())
+
+    def test_unopened_project_can_be_deleted_from_project_list(self) -> None:
+        active_project_id = self._create_project()
+        unopened_project = self.window.store.create_project("Unopened Project")
+        unopened_project_id = str(unopened_project["id"])
+        self.window.refresh_recent_projects()
+        self.window.pages.setCurrentWidget(self.window.project_page)
+
+        self._select_project_row(unopened_project_id)
+        self.assertTrue(self.window.delete_project_button.isEnabled())
+        self.assertEqual(self.window.current_project_id, active_project_id)
+
+        with patch(
+            "estimating_tool.interactive_app.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ):
+            self.window.delete_project_button.click()
+
+        with self.assertRaises(KeyError):
+            self.window.store.get_project(unopened_project_id)
+        self.assertEqual(self.window.current_project_id, active_project_id)
+        self.assertFalse(self.window.delete_project_button.isEnabled())
 
     def test_confirming_partial_measurement_opens_incomplete_estimate(self) -> None:
         project_id = self._create_project()

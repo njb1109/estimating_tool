@@ -495,8 +495,11 @@ class EstimatorMainWindow(QMainWindow):
         self.create_project_button.setObjectName("primaryButton")
         self.open_project_button = QPushButton("Open Project")
         self.open_project_button.setEnabled(False)
-        self.delete_project_button = QPushButton("Delete Current Project")
+        self.delete_project_button = QPushButton("Delete Selected Project")
         self.delete_project_button.setEnabled(False)
+        self.delete_project_button.setToolTip(
+            "Delete the selected project after confirmation."
+        )
         actions_layout.addWidget(self.create_project_button)
         actions_layout.addWidget(self.open_project_button)
         actions_layout.addWidget(self.delete_project_button)
@@ -683,7 +686,7 @@ class EstimatorMainWindow(QMainWindow):
         self.theme_button.clicked.connect(self.toggle_theme)
         self.create_project_button.clicked.connect(self.create_project)
         self.open_project_button.clicked.connect(self.open_selected_project)
-        self.delete_project_button.clicked.connect(self.delete_current_project)
+        self.delete_project_button.clicked.connect(self.delete_selected_project)
         self.recent_projects.itemSelectionChanged.connect(
             self._project_selection_changed
         )
@@ -736,15 +739,17 @@ class EstimatorMainWindow(QMainWindow):
 
     def _project_selection_changed(self) -> None:
         selected = bool(self.recent_projects.selectionModel().selectedRows())
-        self.open_project_button.setEnabled(selected)
+        can_open_or_delete = selected and self._analysis_thread is None
+        self.open_project_button.setEnabled(can_open_or_delete)
+        self.delete_project_button.setEnabled(can_open_or_delete)
         effect = self.open_project_button.graphicsEffect()
-        if selected and effect is None:
+        if can_open_or_delete and effect is None:
             glow = QGraphicsDropShadowEffect(self.open_project_button)
             glow.setBlurRadius(22)
             glow.setColor(QColor(37, 99, 235, 190))
             glow.setOffset(0, 0)
             self.open_project_button.setGraphicsEffect(glow)
-        elif not selected and effect is not None:
+        elif not can_open_or_delete and effect is not None:
             self.open_project_button.setGraphicsEffect(None)
 
     def open_selected_project(self) -> None:
@@ -768,7 +773,6 @@ class EstimatorMainWindow(QMainWindow):
             project = self.store.get_project(project_id)
             self.current_project_id = project_id
             self.settings.setValue("last_project_id", project_id)
-            self.delete_project_button.setEnabled(True)
             self._refresh_plan_list()
             self._refresh_review_table()
             self._render_saved_estimate(project)
@@ -779,11 +783,23 @@ class EstimatorMainWindow(QMainWindow):
             self._show_error(f"Could not open project: {error}")
             return False
 
-    def delete_current_project(self) -> None:
-        if self.current_project_id is None:
-            self._show_info("Open a project before deleting it.")
+    def delete_selected_project(self) -> None:
+        selected_rows = self.recent_projects.selectionModel().selectedRows()
+        if not selected_rows:
             return
-        project = self.store.get_project(self.current_project_id)
+        name_item = self.recent_projects.item(selected_rows[0].row(), 0)
+        if name_item is None:
+            self._show_error("The selected project is no longer available.")
+            return
+        project_id = name_item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(project_id, str) or not project_id:
+            self._show_error("The selected project has an invalid identifier.")
+            return
+        try:
+            project = self.store.get_project(project_id)
+        except (sqlite3.Error, KeyError) as error:
+            self._show_error(f"Could not load the selected project: {error}")
+            return
         answer = QMessageBox.question(
             self,
             "Delete Project",
@@ -793,26 +809,38 @@ class EstimatorMainWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        project_id = self.current_project_id
         try:
             self.store.delete_project(project_id)
-            self.current_project_id = None
-            self.delete_project_button.setEnabled(False)
-            self.plan_list.clear()
-            self.review_table.setRowCount(0)
-            self.estimate_table.setRowCount(0)
-            self._estimate_stale = True
-            self._estimate_result = EstimateResult((), None, False)
-            self.home_area_value.setText("Not available")
-            self.concrete_value.setText("Not calculated")
-            self.estimate_status_value.setText("No project open")
-            self.finalize_button.setEnabled(False)
-            self.export_csv_button.setEnabled(False)
-            self.export_pdf_button.setEnabled(False)
-            self._update_project_status()
+            if self.current_project_id == project_id:
+                self._reset_current_project_state()
+                self.pages.setCurrentWidget(self.project_page)
             self.refresh_recent_projects()
+            self._project_selection_changed()
         except (OSError, sqlite3.Error, ValueError) as error:
             self._show_error(f"Could not delete project: {error}")
+
+    def _reset_current_project_state(self) -> None:
+        self.current_project_id = None
+        self.plan_list.clear()
+        self.review_table.setRowCount(0)
+        self.review_details.setText(
+            "Select a measurement to view its evidence and formula inputs."
+        )
+        self.estimate_table.setRowCount(0)
+        self._estimate_stale = True
+        self._estimate_result = EstimateResult((), None, False)
+        self.estimate_empty_state.setText(
+            "No estimate results yet. Confirm supported measurements, then recalculate."
+        )
+        self.estimate_empty_state.setVisible(True)
+        self.home_area_value.setText("Not available")
+        self.concrete_value.setText("Not calculated")
+        self.estimate_status_value.setText("No project open")
+        self._set_recalculation_progress(0, "Needs recalculation")
+        self.finalize_button.setEnabled(False)
+        self.export_csv_button.setEnabled(False)
+        self.export_pdf_button.setEnabled(False)
+        self._update_project_status()
 
     def refresh_recent_projects(self) -> None:
         projects = self.store.list_projects()
@@ -1085,11 +1113,10 @@ class EstimatorMainWindow(QMainWindow):
         self._cancel_event = None
         for button in (
             self.create_project_button,
-            self.open_project_button,
             self.add_files_button,
         ):
             button.setEnabled(True)
-        self.delete_project_button.setEnabled(self.current_project_id is not None)
+        self._project_selection_changed()
         try:
             has_plans = bool(
                 self.current_project_id

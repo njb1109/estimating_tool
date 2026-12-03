@@ -14,6 +14,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 _PDF_SUFFIX = ".pdf"
 _IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}
 _PDF_RENDER_DPI = 200
+MAX_PREPARED_IMAGE_SIDE = 1536
 
 
 @dataclass(frozen=True)
@@ -99,8 +100,13 @@ def _prepare_pdf(
         for page_index in range(document.page_count):
             page_number = page_index + 1
             try:
-                pixmap = document.load_page(page_index).get_pixmap(
-                    dpi=_PDF_RENDER_DPI,
+                page = document.load_page(page_index)
+                scale = min(
+                    _PDF_RENDER_DPI / 72,
+                    MAX_PREPARED_IMAGE_SIDE / max(page.rect.width, page.rect.height),
+                )
+                pixmap = page.get_pixmap(
+                    matrix=pymupdf.Matrix(scale, scale),
                     alpha=False,
                 )
                 output_path = _new_output_path(output_dir)
@@ -135,6 +141,10 @@ def _prepare_image(
             image.verify()
         with Image.open(source) as image:
             normalized = ImageOps.exif_transpose(image).convert("RGB")
+            normalized.thumbnail(
+                (MAX_PREPARED_IMAGE_SIDE, MAX_PREPARED_IMAGE_SIDE),
+                Image.Resampling.LANCZOS,
+            )
             output_path = _new_output_path(output_dir)
             normalized.save(output_path, format="PNG")
             pages.append(

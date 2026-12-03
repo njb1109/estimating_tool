@@ -292,3 +292,16 @@
 
 **Summary of response:** Ran the provided local-model downloader and verified that the pinned Qwen3-VL model configuration, tokenizer files, and model weights are present locally. The repository code was not changed.
 **Files changed:** prompt-logs/rykalama.md
+
+## 2026-12-02 18:59 (local time)
+**Prompt:**
+> <current_datetime>2026-12-02T18:53:47.552-07:00</current_datetime>
+>
+> So there is a problem with the code. It is running extremely slow. It is taking an extremely long time to prepare and analyze the plans. Is there to fix this?
+>
+> <tagged_files>
+> * c:\Users\rykal\OneDrive - Brigham Young University\Desktop\CCE 270\cce270\estimating_tool\spec.md (548 lines)
+> </tagged_files>
+
+**Summary of response:** Capped prepared PDF and image dimensions to the local model's existing input limit, avoiding oversized intermediate renders while preserving the model input size. Verified all project tests, including the specification's exact calculation cases; CPU-only model inference remains a separate speed limit.
+**Files changed:** estimating_tool/plan_preprocessing.py, estimating_tool/qwen_runtime.py, tests/test_plan_preprocessing.py, prompt-logs/rykalama.md

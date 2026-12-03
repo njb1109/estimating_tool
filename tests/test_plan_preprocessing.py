@@ -33,6 +33,20 @@ class PreparePlanPagesTests(unittest.TestCase):
         self.assertGreater(result.pages[1].width, result.pages[0].width)
         self.assertTrue(all(page.image_path.is_file() for page in result.pages))
 
+    def test_large_pdf_page_is_rendered_at_model_input_resolution(self) -> None:
+        pdf_path = self.root / "large_plan.pdf"
+        document = pymupdf.open()
+        document.new_page(width=36 * 72, height=24 * 72)
+        document.save(pdf_path)
+        document.close()
+
+        result = prepare_plan_pages([pdf_path], self.output_dir)
+
+        self.assertEqual(len(result.pages), 1)
+        page = result.pages[0]
+        self.assertEqual((page.width, page.height), (1536, 1024))
+        self.assertEqual(result.failures, ())
+
     def test_image_order_is_preserved_and_images_are_normalized(self) -> None:
         first = self.root / "first.jpg"
         second = self.root / "second.png"
@@ -48,6 +62,17 @@ class PreparePlanPagesTests(unittest.TestCase):
         self.assertEqual([page.source_page for page in result.pages], [1, 1])
         self.assertEqual([(page.width, page.height) for page in result.pages], [(30, 10), (20, 10)])
         self.assertTrue(all(page.image_path.suffix == ".png" for page in result.pages))
+        self.assertEqual(result.failures, ())
+
+    def test_large_images_are_downsized_before_being_saved(self) -> None:
+        source = self.root / "large.png"
+        Image.new("RGB", (3000, 1000), color="white").save(source)
+
+        result = prepare_plan_pages([source], self.output_dir)
+
+        self.assertEqual(len(result.pages), 1)
+        page = result.pages[0]
+        self.assertEqual((page.width, page.height), (1536, 512))
         self.assertEqual(result.failures, ())
 
     def test_unsupported_and_corrupt_files_are_reported_without_losing_valid_pages(self) -> None:

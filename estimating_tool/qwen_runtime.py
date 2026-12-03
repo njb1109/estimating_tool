@@ -16,6 +16,7 @@ from estimating_tool.model_adapter import (
     LocalModelUnavailableError,
     ModelOutputValidationError,
 )
+from estimating_tool.plan_preprocessing import MAX_PREPARED_IMAGE_SIDE
 
 
 MODEL_REPOSITORY = "Qwen/Qwen3-VL-2B-Instruct"
@@ -24,7 +25,6 @@ MODEL_VERSION = f"Qwen3-VL-2B-Instruct@{MODEL_REVISION[:12]}"
 DEFAULT_MODEL_PATH = (
     Path(__file__).resolve().parent.parent / "models" / "qwen3-vl-2b-instruct"
 )
-_MAX_IMAGE_SIDE = 1536
 _MAX_NEW_TOKENS = 1024
 
 
@@ -116,7 +116,7 @@ class Qwen3VLRuntime:
         with Image.open(image_path) as source_image:
             image = ImageOps.exif_transpose(source_image).convert("RGB")
             image.thumbnail(
-                (_MAX_IMAGE_SIDE, _MAX_IMAGE_SIDE),
+                (MAX_PREPARED_IMAGE_SIDE, MAX_PREPARED_IMAGE_SIDE),
                 Image.Resampling.LANCZOS,
             )
 

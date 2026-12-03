@@ -679,6 +679,7 @@ class EstimatorMainWindow(QMainWindow):
 
     def _connect_actions(self) -> None:
         self.nav_buttons.idClicked.connect(self.pages.setCurrentIndex)
+        self.pages.currentChanged.connect(self._sync_sidebar_navigation)
         self.theme_button.clicked.connect(self.toggle_theme)
         self.create_project_button.clicked.connect(self.create_project)
         self.open_project_button.clicked.connect(self.open_selected_project)
@@ -703,6 +704,11 @@ class EstimatorMainWindow(QMainWindow):
         self.finalize_button.clicked.connect(self.finalize_estimate)
         self.export_csv_button.clicked.connect(self.export_csv)
         self.export_pdf_button.clicked.connect(self.export_pdf)
+
+    def _sync_sidebar_navigation(self, page_index: int) -> None:
+        button = self.nav_buttons.button(page_index)
+        if button is not None:
+            button.setChecked(True)
 
     def configure_table_sizing(self, table: QTableWidget) -> None:
         table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)

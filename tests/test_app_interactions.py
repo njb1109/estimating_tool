@@ -46,6 +46,8 @@ class AppInteractionTests(unittest.TestCase):
         ):
             self.window.create_project_button.click()
         self.assertIsNotNone(self.window.current_project_id)
+        self.assertIs(self.window.pages.currentWidget(), self.window.upload_page)
+        self.assertEqual(self.window.nav_buttons.checkedId(), 1)
         return str(self.window.current_project_id)
 
     def _enter_measurement(self, name: str, value: str, unit: str) -> None:
@@ -172,6 +174,7 @@ class AppInteractionTests(unittest.TestCase):
         get_item.assert_not_called()
         self.assertEqual(self.window.current_project_id, project_id)
         self.assertIs(self.window.pages.currentWidget(), self.window.review_page)
+        self.assertEqual(self.window.nav_buttons.checkedId(), 2)
         self.assertFalse(self.window.open_project_button.isEnabled())
         self.assertIsNone(self.window.open_project_button.graphicsEffect())
 
@@ -211,6 +214,7 @@ class AppInteractionTests(unittest.TestCase):
         self.window.review_table.selectRow(0)
         self.window.confirm_measurement_button.click()
         self.assertEqual(self.window.pages.currentIndex(), 3)
+        self.assertEqual(self.window.nav_buttons.checkedId(), 3)
         self.assertTrue(self.window.finalize_button.isEnabled())
 
         with patch(

@@ -1,6 +1,4 @@
-# Optional local inference dependencies; the model weights are provisioned separately.
-torch>=2.6
-torchvision>=0.21
-transformers>=4.57,<5
+# Optional CPU-optimized INT4 inference dependencies.
+openvino-genai>=2026.3.0,<2027
 huggingface_hub>=0.26,<2
-safetensors>=0.5
+numpy>=1.26,<2.6

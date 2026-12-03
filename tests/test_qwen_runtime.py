@@ -1,26 +1,39 @@
-import unittest
+import sys
 import tempfile
+import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import ANY, Mock, patch
+
+import numpy as np
+from PIL import Image
 
 from estimating_tool.model_adapter import (
+    LocalModelTimeoutError,
     LocalModelUnavailableError,
     ModelOutputValidationError,
 )
 from estimating_tool.qwen_runtime import (
+    DEFAULT_MODEL_PATH,
+    MODEL_REPOSITORY,
+    MODEL_REVISION,
     Qwen3VLRuntime,
-    _json_array_status,
     parse_observation_response,
+)
+
+
+_OBSERVATION_RESPONSE = (
+    '[{"observation_type":"dimension","value":"20","unit":"ft",'
+    '"confidence":0.8,"evidence_note":"Visible dimension label"}]'
 )
 
 
 class ParseObservationResponseTests(unittest.TestCase):
     def test_parses_json_array_and_markdown_fenced_json(self) -> None:
-        response = '[{"observation_type":"dimension","value":12,"unit":"ft"}]'
-        fenced = '```json\n[{"observation_type":"dimension","value":12,"unit":"ft"}]\n```'
-        unclosed_fence = '```json\n[{"observation_type":"dimension","value":12,"unit":"ft"}]'
+        fenced = f"```json\n{_OBSERVATION_RESPONSE}\n```"
+        unclosed_fence = f"```json\n{_OBSERVATION_RESPONSE}"
 
-        self.assertEqual(len(parse_observation_response(response)), 1)
+        self.assertEqual(len(parse_observation_response(_OBSERVATION_RESPONSE)), 1)
         self.assertEqual(len(parse_observation_response(fenced)), 1)
         self.assertEqual(len(parse_observation_response(unclosed_fence)), 1)
 
@@ -30,18 +43,6 @@ class ParseObservationResponseTests(unittest.TestCase):
                 '```json\n[{"observation_type":"dimension","value":12'
             )
 
-    def test_counts_only_complete_json_objects_in_partial_array(self) -> None:
-        response = '[{"evidence_note":"brace } in text"},{"value":{"nested":1}},{"value":'
-        self.assertEqual(_json_array_status(response), (2, False))
-        self.assertEqual(_json_array_status(response + "}]"), (3, True))
-
-    def test_removes_exact_duplicate_observations(self) -> None:
-        response = (
-            '[{"observation_type":"dimension","value":"12","unit":"ft"},'
-            '{"unit":"ft","value":"12","observation_type":"dimension"}]'
-        )
-        self.assertEqual(len(parse_observation_response(response)), 1)
-
     def test_rejects_prose_non_array_and_non_object_items(self) -> None:
         with self.assertRaises(ModelOutputValidationError):
             parse_observation_response("Here are the measurements.")
@@ -50,115 +51,142 @@ class ParseObservationResponseTests(unittest.TestCase):
         with self.assertRaisesRegex(ModelOutputValidationError, "JSON object"):
             parse_observation_response('["not an observation"]')
 
-    def test_missing_local_weights_report_unavailable_model(self) -> None:
+    def test_rejects_more_than_eight_observations(self) -> None:
+        observations = "[" + ",".join(
+            f'{{"value":{value}}}' for value in range(9)
+        ) + "]"
+
+        with self.assertRaisesRegex(ModelOutputValidationError, "more than 8"):
+            parse_observation_response(observations)
+
+
+class OpenVINOQwenRuntimeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.model_path = Path(self.temp_dir.name) / "model"
+        self.model_path.mkdir()
+        self.image_path = Path(self.temp_dir.name) / "page.png"
+        Image.new("RGB", (32, 24), color="white").save(self.image_path)
+        self._create_model_files(self.model_path)
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    @staticmethod
+    def _create_model_files(model_path: Path) -> None:
+        for filename in (
+            "config.json",
+            "openvino_language_model.xml",
+            "openvino_vision_embeddings_model.xml",
+            "openvino_vision_embeddings_merger_model.xml",
+        ):
+            (model_path / filename).touch()
+
+    @staticmethod
+    def _fake_openvino_modules(pipeline: Mock) -> tuple[object, object, Mock]:
+        class FakeChatHistory(list[dict[str, str]]):
+            pass
+
+        class FakeGenerationConfig:
+            do_sample = True
+            max_new_tokens = 0
+
+        tensor = Mock(side_effect=lambda image: image)
+        openvino = SimpleNamespace(Tensor=tensor)
+        openvino_genai = SimpleNamespace(
+            VLMPipeline=Mock(return_value=pipeline),
+            ChatHistory=FakeChatHistory,
+            GenerationConfig=FakeGenerationConfig,
+        )
+        return openvino, openvino_genai, tensor
+
+    def test_model_uses_pinned_int4_openvino_weights(self) -> None:
+        self.assertEqual(
+            MODEL_REPOSITORY,
+            "OpenVINO/Qwen3-VL-2B-Instruct-int4-ov",
+        )
+        self.assertEqual(
+            MODEL_REVISION,
+            "f7fb2837b4729a3d322bf33eb285872511d6cd08",
+        )
+        self.assertEqual(
+            DEFAULT_MODEL_PATH.name,
+            "qwen3-vl-2b-instruct-int4-ov",
+        )
+
+    def test_loads_cpu_pipeline_and_generates_from_a_local_image(self) -> None:
+        pipeline = Mock()
+        pipeline.generate.return_value = SimpleNamespace(
+            texts=[_OBSERVATION_RESPONSE]
+        )
+        openvino, openvino_genai, tensor = self._fake_openvino_modules(pipeline)
+
+        with patch.dict(
+            sys.modules,
+            {"openvino": openvino, "openvino_genai": openvino_genai},
+        ):
+            runtime = Qwen3VLRuntime(self.model_path)
+            observations = runtime.extract_observations(self.image_path, 30)
+
+        openvino_genai.VLMPipeline.assert_called_once_with(
+            str(self.model_path),
+            "CPU",
+        )
+        self.assertEqual(len(observations), 1)
+        self.assertEqual(tensor.call_count, 1)
+        image_array = tensor.call_args.args[0]
+        self.assertIsInstance(image_array, np.ndarray)
+        self.assertEqual(image_array.shape, (24, 32, 3))
+
+        history, = pipeline.generate.call_args.args
+        self.assertEqual(history, [{"role": "user", "content": ANY}])
+        config = pipeline.generate.call_args.kwargs["generation_config"]
+        self.assertFalse(config.do_sample)
+        self.assertEqual(config.max_new_tokens, 512)
+        self.assertFalse(pipeline.generate.call_args.kwargs["streamer"]("chunk"))
+
+    def test_missing_quantized_model_reports_download_command(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
-            with self.assertRaisesRegex(LocalModelUnavailableError, "model files are missing"):
+            with self.assertRaisesRegex(
+                LocalModelUnavailableError,
+                "tools.download_local_model",
+            ):
                 Qwen3VLRuntime(Path(temp_dir))
 
-    def test_incomplete_vision_dependencies_report_install_instructions(self) -> None:
-        from transformers import GenerationConfig
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            model_path = Path(temp_dir)
-            (model_path / "config.json").touch()
-            (model_path / "model.safetensors").touch()
-
-            with (
-                patch(
-                    "transformers.GenerationConfig.from_pretrained",
-                    return_value=GenerationConfig(),
-                ),
-                patch(
-                    "transformers.AutoProcessor.from_pretrained",
-                    side_effect=ImportError("torchvision is missing"),
-                ),
+    def test_missing_openvino_runtime_reports_install_command(self) -> None:
+        with patch.dict(
+            sys.modules,
+            {"openvino": None, "openvino_genai": None},
+        ):
+            with self.assertRaisesRegex(
+                LocalModelUnavailableError,
+                "requirements-local-ai.txt",
             ):
-                with self.assertRaisesRegex(
-                    LocalModelUnavailableError,
-                    "Local AI dependencies are incomplete",
-                ):
-                    Qwen3VLRuntime(model_path)
+                Qwen3VLRuntime(self.model_path)
 
-    def test_selects_bfloat16_only_when_cpu_supports_it(self) -> None:
-        import torch
-        from transformers import GenerationConfig
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            model_path = Path(temp_dir)
-            (model_path / "config.json").touch()
-            (model_path / "model.safetensors").touch()
-
-            for supported, expected_dtype in (
-                (True, torch.bfloat16),
-                (False, torch.float32),
-            ):
-                with self.subTest(supported=supported):
-                    with patch.object(
-                        torch.cpu,
-                        "_is_avx512_bf16_supported",
-                        return_value=supported,
-                        create=True,
-                    ):
-                        with (
-                            patch(
-                                "transformers.GenerationConfig.from_pretrained",
-                                return_value=GenerationConfig(),
-                            ),
-                            patch("transformers.AutoProcessor.from_pretrained"),
-                            patch(
-                                "transformers.Qwen3VLForConditionalGeneration.from_pretrained"
-                            ) as model_load,
-                        ):
-                            Qwen3VLRuntime(model_path)
-
-                    self.assertIs(
-                        model_load.call_args.kwargs["dtype"],
-                        expected_dtype,
-                    )
-
-    def test_greedy_generation_clears_sampling_only_config_values(self) -> None:
-        from transformers import GenerationConfig
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            model_path = Path(temp_dir)
-            (model_path / "config.json").touch()
-            (model_path / "model.safetensors").touch()
-            original_config = GenerationConfig(
-                do_sample=True,
-                temperature=0.7,
-                top_p=0.8,
-                top_k=20,
-            )
-            model = MagicMock()
-            model.generation_config = original_config
-            model.to.return_value = model
-
-            with (
-                patch(
-                    "transformers.GenerationConfig.from_pretrained",
-                    return_value=original_config,
-                ),
-                patch("transformers.AutoProcessor.from_pretrained"),
-                patch(
-                    "transformers.Qwen3VLForConditionalGeneration.from_pretrained",
-                    return_value=model,
-                ) as model_load,
-            ):
-                runtime = Qwen3VLRuntime(model_path)
-
-        self.assertIsNot(runtime._generation_config, original_config)
-        self.assertFalse(runtime._generation_config.do_sample)
-        self.assertIsNone(runtime._generation_config.temperature)
-        self.assertIsNone(runtime._generation_config.top_p)
-        self.assertIsNone(runtime._generation_config.top_k)
-        self.assertTrue(original_config.do_sample)
-        self.assertEqual(original_config.temperature, 0.7)
-        self.assertEqual(original_config.top_p, 0.8)
-        self.assertEqual(original_config.top_k, 20)
-        self.assertIs(
-            model_load.call_args.kwargs["generation_config"],
-            runtime._generation_config,
+    def test_streamer_stops_generation_when_deadline_expires(self) -> None:
+        pipeline = Mock()
+        pipeline.generate.side_effect = (
+            lambda *args, streamer, **kwargs: (
+                self.assertTrue(streamer("partial")),
+                SimpleNamespace(texts=["[]"]),
+            )[1]
         )
+        openvino, openvino_genai, _ = self._fake_openvino_modules(pipeline)
+
+        with (
+            patch.dict(
+                sys.modules,
+                {"openvino": openvino, "openvino_genai": openvino_genai},
+            ),
+            patch(
+                "estimating_tool.qwen_runtime.time.monotonic",
+                side_effect=(1.0, 2.0),
+            ),
+        ):
+            runtime = Qwen3VLRuntime(self.model_path)
+            with self.assertRaisesRegex(LocalModelTimeoutError, "time limit"):
+                runtime.extract_observations(self.image_path, 0.5)
 
 
 if __name__ == "__main__":

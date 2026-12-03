@@ -21,7 +21,7 @@ def main() -> int:
         "--model-path",
         type=Path,
         default=DEFAULT_MODEL_PATH,
-        help="Directory containing the locally provisioned Qwen3-VL model.",
+        help="Directory containing the locally provisioned INT4 OpenVINO model.",
     )
     parser.add_argument(
         "--timeout-seconds",

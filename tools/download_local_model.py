@@ -20,7 +20,10 @@ def main() -> None:
         "--destination",
         type=Path,
         default=DEFAULT_MODEL_PATH,
-        help="Local model directory (default: models/qwen3-vl-2b-instruct).",
+        help=(
+            "Local model directory "
+            "(default: models/qwen3-vl-2b-instruct-int4-ov)."
+        ),
     )
     args = parser.parse_args()
 

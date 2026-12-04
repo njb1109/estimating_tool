@@ -316,7 +316,7 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
  - They will know how homes are built. They will know the basics of estimating and how to estimate a home.
 
 ## Screens
-- **Project and upload:** Create a local project, or select a project in the Project list and click Open Project without opening another project-selection dialog. The button highlights blue while a project is selected; opening it displays the Upload screen and selects Upload in the sidebar. A selected project can also be deleted without opening it, after confirmation. Creating a project displays the Upload screen and highlights Upload in the sidebar. Choose a PDF or image set and add plan notes or clarifications.
+- **Project and upload:** Create a local project, or select a project in the Project list and click Open Project without opening another project-selection dialog. The button highlights blue while a project is selected; opening it displays the Upload screen and selects Upload in the sidebar. A selected project can also be deleted without opening it, after confirmation. Creating a project displays the Upload screen and highlights Upload in the sidebar. Choose a PDF or image set and add plan notes or clarifications. Imported plans are stored with their owning project and are listed only while that project is active; opening another project shows only its plans.
 - **Online plan analysis:** Prepare selected PDF pages or images locally and show them in a checkable page list; clicking a page toggles its selection. Before any API request, show the exact source filenames and page numbers and request explicit permission to send them to the Anthropic Claude API. Declining or cancelling must not send any plan image or start an API request. After permission, send only the selected prepared images and a request that asks the online model to identify only visible measurements and callouts, with no structural-design inference or material calculation. API calls must use a configurable model name and must receive structured candidate observations including a source-page reference, name, value, unit, evidence note, and uncertainty status. If no valid API key is configured, offer local setup and keep manual entry available. Report unreadable pages, API authentication or network failures, timeouts, malformed responses, and local preparation errors clearly.
 - **Review:** Show manually entered measurements and material callouts, source-page references, evidence notes, and clarification requests. Do not embed the uploaded plan set in the application. Provide an action to open the source PDF or image in the operating system's external viewer, with the relevant page reference when supported. Let the estimator edit values and rerun calculations. Label the calculation action **Calculate** until the project has a successful estimate calculation; afterward label it **Recalculate**, including after input edits and when reopening a project with a saved estimate. Confirming selected measurements automatically recalculates and opens the estimate; incomplete items remain flagged and cannot be finalized.
 - **Estimate:** Show grouped itemized quantities, units, assumptions, incomplete items, and export actions for PDF and CSV. Let the estimator finalize only when required inputs are resolved.
@@ -349,6 +349,7 @@ This will be a single-user desktop application. It will run on the estimator's c
 11. The estimator chooses one or more plan pages for online analysis. The app requests permission showing the exact source filenames and page numbers before any API request. Declining or cancelling sends no plan images, and unselected pages are never sent. No API candidate is confirmed without estimator review.
 12. The Review calculation action reads **Calculate** before its first successful calculation for a project, changes to **Recalculate** afterward, remains **Recalculate** after input edits, and reflects saved estimates when switching between projects.
 13. The Anthropic Claude API receives only approved prepared page images and the extraction prompt. Returned candidates appear in Review with source page, value, unit, evidence, uncertainty, and unconfirmed status. The estimator must explicitly confirm or edit every value before it can affect a calculation.
+14. Imported plans belong to the project active at upload time, persist across application restarts, and are not displayed in another project's Upload view. Deleting the project removes its managed plan copies.
 
 ## Validation plan
 
@@ -419,6 +420,11 @@ For each validation case, record the inputs entered, the observed result, and th
 
 - Populate the Review and Estimate tables with headers and cell content wider than the default column widths.
 - Expected: columns resize to fit content, headers and cell text are not elided, and horizontal scrolling is available when the table exceeds the window.
+
+**Project upload isolation**
+
+- Import different plan files into two separate projects, switch between the projects, and reopen the first project.
+- Expected: each Upload view shows only that project's files, imported copies persist between application sessions, and deleting a project removes only its own managed plan copies.
 
 **Prepared page sizing**
 

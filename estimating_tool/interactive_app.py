@@ -1,4 +1,5 @@
 import csv
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -19,11 +20,11 @@ PRIMARY_HOVER = "#4A90D9"
 
 
 class EstimatingApp(QMainWindow):
-    def __init__(self):
+    def __init__(self, project_store=None):
         super().__init__()
         self.setWindowTitle("Residential Construction Estimator")
         self.resize(1180, 720)
-        self.store = ProjectStore()
+        self.store = project_store or ProjectStore()
         self.settings = QSettings("CCE270", "EstimatingTool")
         self.current_project_id = None
         self.selected_project_id = None
@@ -284,10 +285,7 @@ class EstimatingApp(QMainWindow):
         if dialog.exec() == QDialog.Accepted and name.text().strip():
             project_id = self.store.create_project(name.text().strip())
             self.refresh_projects()
-            self.current_project_id = project_id
-            self.saved_estimate = False
-            self.calculate_button.setText("Calculate")
-            self.navigate("Upload")
+            self.open_project(project_id)
 
     def open_project(self, project_id=None):
         if project_id is not None:
@@ -298,6 +296,7 @@ class EstimatingApp(QMainWindow):
         self.current_project_id = self.selected_project_id
         self.saved_estimate = False
         self.calculate_button.setText("Recalculate" if self.saved_estimate else "Calculate")
+        self.load_project_files()
         self.navigate("Upload")
 
     def delete_project(self):
@@ -313,21 +312,47 @@ class EstimatingApp(QMainWindow):
             self.store.delete_project(self.selected_project_id)
             if self.current_project_id == self.selected_project_id:
                 self.current_project_id = None
+                self.plan_files = []
+                self.plan_list.clear()
+                self.upload_hint.setText("Choose a project before uploading plans.")
             self.selected_project_id = None
             self.refresh_projects()
 
+    def load_project_files(self):
+        self.plan_list.clear()
+        self.plan_files = []
+        if self.current_project_id is None:
+            self.upload_hint.setText("Choose a project before uploading plans.")
+            return
+        self.upload_hint.setText("Plans are stored with the active project.")
+        for plan in self.store.list_plan_files(self.current_project_id):
+            stored_path = plan["stored_path"]
+            self.plan_files.append(stored_path)
+            item = QListWidgetItem(
+                f'{plan["original_name"]}  ·  {plan["file_type"].lstrip(".").upper()}  ·  '
+                f'Added {plan["added_at"]}'
+            )
+            item.setCheckState(Qt.Unchecked)
+            item.setData(Qt.UserRole, stored_path)
+            item.setData(Qt.UserRole + 1, plan["original_name"])
+            self.plan_list.addItem(item)
+
     def choose_plan_files(self):
+        if self.current_project_id is None:
+            QMessageBox.information(self, "No project open", "Create or open a project before uploading plans.")
+            return
         files, _ = QFileDialog.getOpenFileNames(
             self, "Choose plans", "", "Plans (*.pdf *.png *.jpg *.jpeg)"
         )
         if files:
-            self.plan_files = files
-            self.plan_list.clear()
-            for file in files:
-                item = QListWidgetItem(Path(file).name)
-                item.setCheckState(Qt.Unchecked)
-                item.setData(Qt.UserRole, file)
-                self.plan_list.addItem(item)
+            try:
+                for file in files:
+                    self.store.import_plan_file(self.current_project_id, file)
+            except (OSError, ValueError, sqlite3.Error) as error:
+                QMessageBox.critical(self, "Plan import failed", str(error))
+                self.load_project_files()
+                return
+            self.load_project_files()
 
     def prepare_plans(self):
         if not self.plan_files:
@@ -343,7 +368,7 @@ class EstimatingApp(QMainWindow):
         for index in range(self.plan_list.count()):
             item = self.plan_list.item(index)
             if item.checkState() == Qt.Checked:
-                selected.append((Path(item.data(Qt.UserRole)).name, index + 1))
+                selected.append((item.data(Qt.UserRole + 1), index + 1))
         if not selected:
             QMessageBox.information(self, "No pages selected", "Select at least one plan page.")
             return

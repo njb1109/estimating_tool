@@ -20,30 +20,79 @@ class ProjectStore:
         self.projects_directory = app_dir / "projects"
         self.connection = sqlite3.connect(str(self.database_path))
         self.connection.execute(
-            "CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, name TEXT)"
+            "CREATE TABLE IF NOT EXISTS projects ("
+            "id INTEGER PRIMARY KEY, name TEXT, "
+            "created_at TEXT NOT NULL DEFAULT "
+            "(strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')), "
+            "updated_at TEXT NOT NULL DEFAULT "
+            "(strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')))"
         )
+        project_columns = {
+            row[1] for row in self.connection.execute("PRAGMA table_info(projects)")
+        }
+        if "created_at" not in project_columns:
+            self.connection.execute("ALTER TABLE projects ADD COLUMN created_at TEXT")
+            self.connection.execute(
+                "UPDATE projects SET created_at='Unknown' WHERE created_at IS NULL"
+            )
+        if "updated_at" not in project_columns:
+            self.connection.execute("ALTER TABLE projects ADD COLUMN updated_at TEXT")
+            self.connection.execute(
+                "UPDATE projects SET updated_at='Unknown' WHERE updated_at IS NULL"
+            )
         self.connection.execute(
             "CREATE TABLE IF NOT EXISTS measurements "
             "(id INTEGER PRIMARY KEY, project_id INTEGER, name TEXT, value REAL, unit TEXT, "
             "source_page TEXT, evidence TEXT, status TEXT)"
         )
         self.connection.execute(
-            "CREATE TABLE IF NOT EXISTS project_plans "
-            "(id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, original_name TEXT NOT NULL, "
-            "stored_path TEXT NOT NULL, file_type TEXT NOT NULL, added_at TEXT NOT NULL DEFAULT "
-            "(strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')))"
+            "CREATE TABLE IF NOT EXISTS project_plans ("
+            "id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, original_name TEXT NOT NULL, "
+            "stored_path TEXT NOT NULL, file_type TEXT NOT NULL, "
+            "added_at TEXT NOT NULL DEFAULT "
+            "(strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')), "
+            "page_count INTEGER NOT NULL DEFAULT 1, file_size_bytes INTEGER NOT NULL DEFAULT 0, "
+            "notes TEXT NOT NULL DEFAULT '')"
         )
+        plan_columns = {
+            row[1] for row in self.connection.execute("PRAGMA table_info(project_plans)")
+        }
+        if "page_count" not in plan_columns:
+            self.connection.execute(
+                "ALTER TABLE project_plans ADD COLUMN page_count INTEGER NOT NULL DEFAULT 0"
+            )
+        if "file_size_bytes" not in plan_columns:
+            self.connection.execute(
+                "ALTER TABLE project_plans ADD COLUMN file_size_bytes INTEGER NOT NULL DEFAULT 0"
+            )
+        if "notes" not in plan_columns:
+            self.connection.execute(
+                "ALTER TABLE project_plans ADD COLUMN notes TEXT NOT NULL DEFAULT ''"
+            )
+        for (stored_path,) in list(self.connection.execute(
+            "SELECT stored_path FROM project_plans WHERE file_size_bytes=0"
+        )):
+            try:
+                file_size_bytes = Path(stored_path).stat().st_size
+            except OSError:
+                continue
+            self.connection.execute(
+                "UPDATE project_plans SET file_size_bytes=? WHERE stored_path=?",
+                (file_size_bytes, stored_path),
+            )
         self.connection.commit()
 
     def list_projects(self):
-        return list(self.connection.execute("SELECT id, name FROM projects ORDER BY id"))
+        return list(self.connection.execute(
+            "SELECT id, name, created_at, updated_at FROM projects ORDER BY id"
+        ))
 
     def create_project(self, name):
         cursor = self.connection.execute("INSERT INTO projects (name) VALUES (?)", (name,))
         self.connection.commit()
         return cursor.lastrowid
 
-    def import_plan_file(self, project_id, source_path):
+    def import_plan_file(self, project_id, source_path, page_count=1):
         source = Path(source_path)
         if not source.is_file():
             raise FileNotFoundError(f"Plan file not found: {source}")
@@ -65,8 +114,21 @@ class ProjectStore:
         try:
             self.connection.execute(
                 "INSERT INTO project_plans "
-                "(project_id, original_name, stored_path, file_type) VALUES (?, ?, ?, ?)",
-                (project_id, source.name, str(stored_path), source.suffix.lower()),
+                "(project_id, original_name, stored_path, file_type, page_count, file_size_bytes) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    project_id,
+                    source.name,
+                    str(stored_path),
+                    source.suffix.lower(),
+                    page_count,
+                    stored_path.stat().st_size,
+                ),
+            )
+            self.connection.execute(
+                "UPDATE projects SET updated_at=strftime('%Y-%m-%d %H:%M:%S', "
+                "'now', 'localtime') WHERE id=?",
+                (project_id,),
             )
             self.connection.commit()
         except sqlite3.Error:
@@ -74,30 +136,80 @@ class ProjectStore:
             if stored_path.exists():
                 stored_path.unlink()
             raise
+        row = self.connection.execute(
+            "SELECT id, original_name, stored_path, file_type, added_at, page_count, "
+            "file_size_bytes, notes FROM project_plans WHERE stored_path=?",
+            (str(stored_path),),
+        ).fetchone()
         return {
-            "original_name": source.name,
-            "stored_path": str(stored_path),
-            "file_type": source.suffix.lower(),
-            "added_at": self.connection.execute(
-                "SELECT added_at FROM project_plans WHERE stored_path=?", (str(stored_path),)
-            ).fetchone()[0],
+            "id": row[0],
+            "original_name": row[1],
+            "stored_path": row[2],
+            "file_type": row[3],
+            "added_at": row[4],
+            "page_count": row[5],
+            "file_size_bytes": row[6],
+            "notes": row[7],
         }
 
     def list_plan_files(self, project_id):
         rows = self.connection.execute(
-            "SELECT original_name, stored_path, file_type, added_at "
+            "SELECT id, original_name, stored_path, file_type, added_at, page_count, "
+            "file_size_bytes, notes "
             "FROM project_plans WHERE project_id=? ORDER BY id",
             (project_id,),
         )
         return [
             {
+                "id": plan_id,
                 "original_name": original_name,
                 "stored_path": stored_path,
                 "file_type": file_type,
                 "added_at": added_at,
+                "page_count": page_count,
+                "file_size_bytes": file_size_bytes,
+                "notes": notes,
             }
-            for original_name, stored_path, file_type, added_at in rows
+            for plan_id, original_name, stored_path, file_type, added_at,
+            page_count, file_size_bytes, notes in rows
         ]
+
+    def add_plan_note(self, project_id, plan_id, note):
+        note = note.strip()
+        if not note:
+            return None
+        cursor = self.connection.execute(
+            "SELECT notes FROM project_plans WHERE id=? AND project_id=?",
+            (plan_id, project_id),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise ValueError("Select an upload belonging to the active project.")
+        updated_notes = "\n".join(part for part in (row[0].strip(), note) if part)
+        self.connection.execute(
+            "UPDATE project_plans SET notes=? WHERE id=? AND project_id=?",
+            (updated_notes, plan_id, project_id),
+        )
+        self.connection.execute(
+            "UPDATE projects SET updated_at=strftime('%Y-%m-%d %H:%M:%S', "
+            "'now', 'localtime') WHERE id=?",
+            (project_id,),
+        )
+        self.connection.commit()
+        return updated_notes
+
+    def update_plan_page_count(self, project_id, plan_id, page_count):
+        try:
+            cursor = self.connection.execute(
+                "UPDATE project_plans SET page_count=? WHERE project_id=? AND id=?",
+                (page_count, project_id, plan_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("The upload no longer belongs to the active project.")
+            self.connection.commit()
+        except sqlite3.Error:
+            self.connection.rollback()
+            raise
 
     def delete_project(self, project_id):
         project_directory = self.projects_directory / str(project_id)

@@ -6,12 +6,13 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QSettings
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QMainWindow, QMenuBar, QProgressBar,
+    QApplication, QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel,
+    QLineEdit, QMainWindow, QProgressBar,
     QPushButton, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
     QWidget, QFileDialog, QMessageBox, QFormLayout,
 )
 
+from estimating_tool.plan_metadata import format_file_size, get_plan_page_count
 from estimating_tool.project_store import ProjectStore
 
 
@@ -95,9 +96,18 @@ class EstimatingApp(QMainWindow):
         layout.setSpacing(14)
         layout.addWidget(self._page_title("Projects"))
 
-        self.project_list = QListWidget()
+        self.project_list = QTableWidget(0, 3)
         self.project_list.setObjectName("projectList")
-        self.project_list.itemClicked.connect(self._select_project)
+        self.project_list.setHorizontalHeaderLabels(
+            ["Project name", "Date created", "Date/time last updated"]
+        )
+        self.project_list.setShowGrid(True)
+        self.project_list.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.project_list.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.project_list.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.project_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.project_list.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.project_list.cellClicked.connect(self._select_project)
         layout.addWidget(self.project_list, 1)
 
         buttons = QHBoxLayout()
@@ -128,13 +138,27 @@ class EstimatingApp(QMainWindow):
         self.upload_hint.setObjectName("uploadHint")
         layout.addWidget(self.upload_hint)
 
-        self.plan_list = QListWidget()
+        self.plan_list = QTableWidget(0, 6)
         self.plan_list.setObjectName("planList")
+        self.plan_list.setHorizontalHeaderLabels(
+            ["Filename", "File type", "Page count", "File size", "Date added", "Notes"]
+        )
+        self.plan_list.setShowGrid(True)
+        self.plan_list.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.plan_list.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.plan_list.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.plan_list.setTextElideMode(Qt.ElideNone)
+        self.plan_list.setWordWrap(True)
+        self.plan_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.plan_list.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.plan_list.cellClicked.connect(self._select_upload_row)
         layout.addWidget(self.plan_list, 1)
 
         notes_label = QLabel("Plan notes or clarifications")
         self.plan_notes = QLineEdit()
         self.plan_notes.setObjectName("planNotes")
+        self.plan_notes.setPlaceholderText("Select an upload, enter a note, then press Enter.")
+        self.plan_notes.returnPressed.connect(self.add_plan_note)
         layout.addWidget(notes_label)
         layout.addWidget(self.plan_notes)
 
@@ -256,13 +280,18 @@ class EstimatingApp(QMainWindow):
             button.setChecked(nav_name == name)
 
     def refresh_projects(self):
-        self.project_list.clear()
-        for project_id, name in self.store.list_projects():
-            item = QListWidgetItem(name)
-            item.setData(Qt.UserRole, project_id)
-            self.project_list.addItem(item)
+        projects = self.store.list_projects()
+        self.project_list.setRowCount(len(projects))
+        for row, (project_id, name, created_at, updated_at) in enumerate(projects):
+            values = [name, created_at[:10] if created_at else "", updated_at or ""]
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                item.setData(Qt.UserRole, project_id)
+                self.project_list.setItem(row, column, item)
+        self.project_list.resizeColumnsToContents()
 
-    def _select_project(self, item):
+    def _select_project(self, row, _column):
+        item = self.project_list.item(row, 0)
         self.selected_project_id = item.data(Qt.UserRole)
         self.open_project_button.setProperty("selected", True)
         self.open_project_button.style().unpolish(self.open_project_button)
@@ -303,7 +332,11 @@ class EstimatingApp(QMainWindow):
         if self.selected_project_id is None:
             QMessageBox.information(self, "No project selected", "Select a project in the list first.")
             return
-        name = next((n for i, n in self.store.list_projects() if i == self.selected_project_id for n in [n]), "")
+        name = next(
+            (project[1] for project in self.store.list_projects()
+             if project[0] == self.selected_project_id),
+            "",
+        )
         answer = QMessageBox.question(
             self, "Delete project",
             f'Delete "{name}" and all of its local files and exports?',
@@ -313,29 +346,85 @@ class EstimatingApp(QMainWindow):
             if self.current_project_id == self.selected_project_id:
                 self.current_project_id = None
                 self.plan_files = []
-                self.plan_list.clear()
+                self.plan_list.setRowCount(0)
                 self.upload_hint.setText("Choose a project before uploading plans.")
             self.selected_project_id = None
             self.refresh_projects()
 
     def load_project_files(self):
-        self.plan_list.clear()
+        self.plan_list.setRowCount(0)
         self.plan_files = []
         if self.current_project_id is None:
             self.upload_hint.setText("Choose a project before uploading plans.")
             return
         self.upload_hint.setText("Plans are stored with the active project.")
-        for plan in self.store.list_plan_files(self.current_project_id):
+        plans = self.store.list_plan_files(self.current_project_id)
+        self.plan_list.setRowCount(len(plans))
+        for row, plan in enumerate(plans):
             stored_path = plan["stored_path"]
             self.plan_files.append(stored_path)
-            item = QListWidgetItem(
-                f'{plan["original_name"]}  ·  {plan["file_type"].lstrip(".").upper()}  ·  '
-                f'Added {plan["added_at"]}'
+            page_count = plan["page_count"]
+            if page_count < 1:
+                try:
+                    page_count = get_plan_page_count(stored_path)
+                except (OSError, ValueError):
+                    page_count = None
+                else:
+                    try:
+                        self.store.update_plan_page_count(
+                            self.current_project_id, plan["id"], page_count
+                        )
+                    except sqlite3.Error as error:
+                        QMessageBox.critical(
+                            self, "Unable to save plan metadata", str(error)
+                        )
+            values = [
+                plan["original_name"],
+                plan["file_type"].lstrip(".").upper(),
+                (
+                    "Unreadable"
+                    if page_count is None
+                    else f"{page_count} page" + ("" if page_count == 1 else "s")
+                ),
+                format_file_size(plan["file_size_bytes"]),
+                plan["added_at"],
+                plan["notes"],
+            ]
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                item.setData(Qt.UserRole, plan["id"])
+                if column == 0:
+                    item.setCheckState(Qt.Unchecked)
+                    item.setData(Qt.UserRole + 1, stored_path)
+                    item.setData(Qt.UserRole + 2, plan["original_name"])
+                self.plan_list.setItem(row, column, item)
+        self.plan_list.resizeColumnsToContents()
+        self.plan_list.resizeRowsToContents()
+
+    def _select_upload_row(self, row, _column):
+        name = self.plan_list.item(row, 0).text()
+        self.plan_notes.setPlaceholderText(f"Add a note for {name}, then press Enter.")
+
+    def add_plan_note(self):
+        note = self.plan_notes.text().strip()
+        if not note:
+            return
+        row = self.plan_list.currentRow()
+        if self.current_project_id is None or row < 0:
+            QMessageBox.information(
+                self, "Select an upload", "Select an upload entry before adding a note."
             )
-            item.setCheckState(Qt.Unchecked)
-            item.setData(Qt.UserRole, stored_path)
-            item.setData(Qt.UserRole + 1, plan["original_name"])
-            self.plan_list.addItem(item)
+            return
+        plan_id = self.plan_list.item(row, 0).data(Qt.UserRole)
+        try:
+            self.store.add_plan_note(self.current_project_id, plan_id, note)
+        except (ValueError, sqlite3.Error) as error:
+            QMessageBox.critical(self, "Unable to save note", str(error))
+            return
+        self.load_project_files()
+        self.plan_list.selectRow(row)
+        self.plan_notes.clear()
+        self.refresh_projects()
 
     def choose_plan_files(self):
         if self.current_project_id is None:
@@ -346,8 +435,14 @@ class EstimatingApp(QMainWindow):
         )
         if files:
             try:
-                for file in files:
-                    self.store.import_plan_file(self.current_project_id, file)
+                prepared_files = [
+                    (file, get_plan_page_count(file)) for file in files
+                ]
+                for file, page_count in prepared_files:
+                    self.store.import_plan_file(
+                        self.current_project_id, file, page_count=page_count
+                    )
+                self.refresh_projects()
             except (OSError, ValueError, sqlite3.Error) as error:
                 QMessageBox.critical(self, "Plan import failed", str(error))
                 self.load_project_files()
@@ -365,10 +460,10 @@ class EstimatingApp(QMainWindow):
 
     def analyze_pages(self):
         selected = []
-        for index in range(self.plan_list.count()):
-            item = self.plan_list.item(index)
+        for index in range(self.plan_list.rowCount()):
+            item = self.plan_list.item(index, 0)
             if item.checkState() == Qt.Checked:
-                selected.append((item.data(Qt.UserRole + 1), index + 1))
+                selected.append((item.data(Qt.UserRole + 2), index + 1))
         if not selected:
             QMessageBox.information(self, "No pages selected", "Select at least one plan page.")
             return

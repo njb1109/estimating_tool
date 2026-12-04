@@ -154,6 +154,7 @@ class EstimatingApp(QMainWindow):
         self.plan_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.plan_list.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.plan_list.cellClicked.connect(self._select_upload_row)
+        self.plan_list.itemChanged.connect(self._select_upload_checkmark)
         layout.addWidget(self.plan_list, 1)
 
         notes_label = QLabel("Plan notes or clarifications")
@@ -354,6 +355,13 @@ class EstimatingApp(QMainWindow):
             self.refresh_projects()
 
     def load_project_files(self):
+        signals_were_blocked = self.plan_list.blockSignals(True)
+        try:
+            self._populate_project_files()
+        finally:
+            self.plan_list.blockSignals(signals_were_blocked)
+
+    def _populate_project_files(self):
         self.plan_list.setRowCount(0)
         self.plan_files = []
         if self.current_project_id is None:
@@ -406,6 +414,13 @@ class EstimatingApp(QMainWindow):
     def _select_upload_row(self, row, _column):
         name = self.plan_list.item(row, 0).text()
         self.plan_notes.setPlaceholderText(f"Add a note for {name}, then press Enter.")
+
+    def _select_upload_checkmark(self, item):
+        if item.column() != 0:
+            return
+        self.plan_list.setCurrentCell(item.row(), 0)
+        self.plan_list.selectRow(item.row())
+        self._select_upload_row(item.row(), 0)
 
     def add_plan_note(self):
         note = self.plan_notes.text().strip()
@@ -506,11 +521,13 @@ class EstimatingApp(QMainWindow):
         self.estimate_table.resizeColumnsToContents()
 
     def open_source_plan(self):
-        if not self.plan_files:
-            QMessageBox.information(self, "Source unavailable", "Import a plan file before opening its source.")
+        row = self.plan_list.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "No upload selected", "Select an upload before opening its source.")
             return
         import os
-        os.startfile(self.plan_files[0])
+        source_path = self.plan_list.item(row, 0).data(Qt.UserRole + 1)
+        os.startfile(source_path)
 
     def calculate(self):
         if not self.current_project_id:

@@ -2,8 +2,9 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QImage, QPainter, QPdfWriter
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from estimating_tool.interactive_app import EstimatingApp
@@ -54,6 +55,39 @@ def test_open_project_button_preserves_selected_project_id_for_import(tmp_path):
     assert window.current_project_id == project_id
     store.import_plan_file(window.current_project_id, source, page_count=1)
     assert len(store.list_plan_files(project_id)) == 1
+    window.close()
+    store.close()
+
+
+def test_upload_checkbox_also_selects_its_file_row(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    database_path = tmp_path / "projects.sqlite3"
+    source = tmp_path / "plan.png"
+    _write_png(source)
+
+    store = ProjectStore(database_path=database_path)
+    project_id = store.create_project("Checkbox project")
+    store.import_plan_file(project_id, source)
+    window = EstimatingApp(project_store=store)
+    window.open_project(project_id)
+    window.show()
+    app.processEvents()
+
+    filename_item = window.plan_list.item(0, 0)
+    rect = window.plan_list.visualItemRect(filename_item)
+    QTest.mouseClick(
+        window.plan_list.viewport(),
+        Qt.MouseButton.LeftButton,
+        pos=QPoint(rect.left() + 10, rect.center().y()),
+    )
+    app.processEvents()
+
+    assert filename_item.checkState() == Qt.CheckState.Checked
+    assert window.plan_list.currentRow() == 0
+    assert [index.row() for index in window.plan_list.selectionModel().selectedRows()] == [0]
+    window.plan_notes.setText("Check the uploaded plan.")
+    window.plan_notes.returnPressed.emit()
+    assert window.plan_list.item(0, 5).text() == "Check the uploaded plan."
     window.close()
     store.close()
 

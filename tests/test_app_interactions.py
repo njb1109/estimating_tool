@@ -38,6 +38,26 @@ def test_shell_starts_on_projects_and_can_navigate():
     window.close()
 
 
+def test_open_project_button_preserves_selected_project_id_for_import(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    database_path = tmp_path / "projects.sqlite3"
+    source = tmp_path / "plan.png"
+    _write_png(source)
+
+    store = ProjectStore(database_path=database_path)
+    project_id = store.create_project("Open button project")
+    window = EstimatingApp(project_store=store)
+    window.selected_project_id = project_id
+
+    window.open_project_button.click()
+
+    assert window.current_project_id == project_id
+    store.import_plan_file(window.current_project_id, source, page_count=1)
+    assert len(store.list_plan_files(project_id)) == 1
+    window.close()
+    store.close()
+
+
 def test_upload_list_is_scoped_to_active_project_and_restored(tmp_path):
     app = QApplication.instance() or QApplication([])
     database_path = tmp_path / "projects.sqlite3"

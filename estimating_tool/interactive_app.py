@@ -118,7 +118,9 @@ class EstimatingApp(QMainWindow):
         self.delete_project_button = QPushButton("Delete Project")
         self.delete_project_button.setObjectName("deleteProjectButton")
         self.create_project_button.clicked.connect(self.create_project)
-        self.open_project_button.clicked.connect(self.open_project)
+        self.open_project_button.clicked.connect(
+            lambda _checked=False: self.open_project()
+        )
         self.delete_project_button.clicked.connect(self.delete_project)
         buttons.addWidget(self.create_project_button)
         buttons.addWidget(self.open_project_button)

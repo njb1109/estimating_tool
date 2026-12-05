@@ -498,3 +498,10 @@
 
 **Summary of response:** Connected calculations to confirmed, dimension-mapped Review measurements and enabled multiple ready categories per estimate. Added explicit source verification for Copilot suggestions, unit conversion, persistence, stale-estimate protection, and updated the spec and tests.
 **Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, estimating_tool/project_store.py, spec.md, tests/test_estimates.py, tests/test_app_interactions.py, tests/test_project_store.py, prompt-logs/rykalama.md
+
+## 2026-12-05 13:08 (local time)
+**Prompt:**
+> So the app is getting these dimensions and its great. But it's not recognizing them. Can we have it so that it recognizes the dimenions better? [Pasted Image](file:///c%3A/Users/rykal/AppData/Roaming/Code/User/workspaceStorage/vscode-chat-images/image-1796500991279.png) Let's it so that the wall length is the whatever it measures on the outside of the house. USually referred to as width. Also, for stuff that's not specified in the plans, have the user specify it. Maybe have a panel that comes up with missing dimensions or something (like for wall height or stud spacing etc.)
+
+**Summary of response:** Improved dimension-role suggestions so wall length and exterior-house width feed the exterior wall run. Calculate now prompts for missing selected-category dimensions and saves estimator-provided values; updated tests and the specification, then verified all 38 tests pass.
+**Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, estimating_tool/plan_analysis.py, spec.md, tests/test_app_interactions.py, tests/test_estimates.py, prompt-logs/rykalama.md

@@ -1,4 +1,5 @@
 import math
+import re
 
 
 ESTIMATE_TYPES = (
@@ -10,28 +11,76 @@ ESTIMATE_TYPES = (
 
 DIMENSION_DEFINITIONS = {
     "footprint_length_ft": ("Footprint length", "ft"),
-    "footprint_width_ft": ("Footprint width", "ft"),
+    "footprint_width_ft": ("Footprint width / exterior wall run", "ft"),
     "slab_thickness_in": ("Slab thickness", "in"),
-    "wall_length_ft": ("Wall length", "ft"),
+    "wall_length_ft": ("Wall length (legacy)", "ft"),
     "stud_spacing_in": ("Stud spacing", "in"),
     "wall_height_ft": ("Wall height", "ft"),
     "roof_overhang_ft": ("Roof overhang on each side", "ft"),
     "pitch_rise_in": ("Roof pitch rise per 12 in run", "in"),
+    "sheet_area_ft2": ("Sheathing sheet area", "ft²"),
 }
 
 ESTIMATE_REQUIREMENTS = {
     "Concrete slab": (
         "footprint_length_ft", "footprint_width_ft", "slab_thickness_in",
     ),
-    "Wall framing": ("wall_length_ft", "stud_spacing_in"),
+    "Wall framing": ("footprint_width_ft", "stud_spacing_in"),
     "Wall sheathing": (
         "footprint_length_ft", "footprint_width_ft", "wall_height_ft",
+        "sheet_area_ft2",
     ),
     "Roof sheathing": (
         "footprint_length_ft", "footprint_width_ft", "roof_overhang_ft",
-        "pitch_rise_in",
+        "pitch_rise_in", "sheet_area_ft2",
     ),
 }
+
+
+def suggest_dimension_key(name):
+    normalized = re.sub(r"[^a-z0-9]+", " ", str(name).lower()).strip()
+    words = set(normalized.split())
+    if "stud spacing" in normalized or "on center" in normalized:
+        return "stud_spacing_in"
+    if any(term in normalized for term in (
+        "slab thickness", "concrete thickness", "slab depth",
+    )):
+        return "slab_thickness_in"
+    if "sheet area" in normalized or "panel area" in normalized:
+        return "sheet_area_ft2"
+    if "overhang" in normalized:
+        return "roof_overhang_ft"
+    if "roof pitch" in normalized or "pitch rise" in normalized:
+        return "pitch_rise_in"
+    if "wall height" in normalized or "exterior height" in normalized:
+        return "wall_height_ft"
+    if "wall" in words and ("length" in words or "run" in words):
+        return "footprint_width_ft"
+    if (
+        "width" in words
+        and words.intersection({"outside", "exterior", "overall", "house", "building", "footprint"})
+    ) or normalized == "width":
+        return "footprint_width_ft"
+    if (
+        "length" in words
+        and words.intersection({"outside", "exterior", "overall", "house", "building", "footprint"})
+    ) or normalized == "length":
+        return "footprint_length_ft"
+    return ""
+
+
+def canonicalize_dimensions(measurements):
+    dimensions = dict(measurements)
+    if "footprint_width_ft" not in dimensions and "wall_length_ft" in dimensions:
+        dimensions["footprint_width_ft"] = dimensions["wall_length_ft"]
+    return dimensions
+
+
+def _canonical_sources(sources):
+    references = dict(sources)
+    if "footprint_width_ft" not in references and "wall_length_ft" in references:
+        references["footprint_width_ft"] = references["wall_length_ft"]
+    return references
 
 
 def format_quantity(value, unit):
@@ -53,6 +102,7 @@ def _positive_measurement(measurements, key, label, allow_zero=False):
 def missing_estimate_dimensions(estimate_type, measurements):
     if estimate_type not in ESTIMATE_REQUIREMENTS:
         raise ValueError(f"Unsupported estimate type: {estimate_type}")
+    measurements = canonicalize_dimensions(measurements)
     return [
         DIMENSION_DEFINITIONS[key][0]
         for key in ESTIMATE_REQUIREMENTS[estimate_type]
@@ -74,6 +124,10 @@ def normalize_dimension_value(value, unit, dimension_key):
         raise ValueError("Enter a unit for the measurement.")
     expected_unit = DIMENSION_DEFINITIONS[dimension_key][1]
     normalized_unit = unit.strip().lower().replace(" ", "")
+    if expected_unit == "ft²" and normalized_unit in {
+        "ft²", "ft2", "sqft", "squarefeet",
+    }:
+        return numeric_value, expected_unit
     feet_units = {"ft", "foot", "feet", "'"}
     inches_units = {"in", "inch", "inches", '"'}
     if expected_unit == "ft":
@@ -187,7 +241,8 @@ def calculate_roof_sheathing(length_ft, width_ft, overhang_ft,
 def calculate_selected_estimate(estimate_type, measurements, sources=None):
     if estimate_type not in ESTIMATE_REQUIREMENTS:
         raise ValueError(f"Unsupported estimate type: {estimate_type}")
-    sources = sources or {}
+    measurements = canonicalize_dimensions(measurements)
+    sources = _canonical_sources(sources or {})
     source_page = _estimate_source(estimate_type, sources)
     if estimate_type == "Concrete slab":
         length = _positive_measurement(
@@ -215,7 +270,8 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
 
     if estimate_type == "Wall framing":
         length = _positive_measurement(
-            measurements, "wall_length_ft", "wall length"
+            measurements, "footprint_width_ft",
+            "footprint width / exterior wall run",
         )
         spacing = _positive_measurement(
             measurements, "stud_spacing_in", "stud spacing"
@@ -258,7 +314,9 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
         wall_height = _positive_measurement(
             measurements, "wall_height_ft", "wall height"
         )
-        sheet_area = 32
+        sheet_area = _positive_measurement(
+            measurements, "sheet_area_ft2", "sheet area"
+        )
         result = calculate_wall_sheathing(
             length, width, wall_height, sheet_area
         )
@@ -293,7 +351,9 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
         pitch_rise = _positive_measurement(
             measurements, "pitch_rise_in", "roof pitch rise", allow_zero=True
         )
-        sheet_area = 32
+        sheet_area = _positive_measurement(
+            measurements, "sheet_area_ft2", "sheet area"
+        )
         pitch_multiplier = math.sqrt(1 + (pitch_rise / 12) ** 2)
         result = calculate_roof_sheathing(
             length, width, overhang, pitch_multiplier, sheet_area

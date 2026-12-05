@@ -16,10 +16,13 @@ from PySide6.QtWidgets import (
 
 from estimating_tool.estimates import (
     DIMENSION_DEFINITIONS,
+    ESTIMATE_REQUIREMENTS,
     ESTIMATE_TYPES,
+    canonicalize_dimensions,
     calculate_selected_estimates,
     missing_estimate_dimensions,
     normalize_dimension_value,
+    suggest_dimension_key,
 )
 from estimating_tool.plan_analysis import (
     DEFAULT_MODEL,
@@ -101,7 +104,7 @@ class MeasurementReviewDialog(QDialog):
         self.evidence_edit = QLineEdit()
         form.addRow("Measurement name:", self.name_edit)
         form.addRow("Value:", self.value_edit)
-        form.addRow("Unit (ft or in):", self.unit_edit)
+        form.addRow("Unit (use the unit shown for the dimension):", self.unit_edit)
         form.addRow("Source page:", self.source_edit)
         form.addRow("Evidence:", self.evidence_edit)
         layout.addLayout(form)
@@ -122,7 +125,11 @@ class MeasurementReviewDialog(QDialog):
             self.unit_edit.setText(measurement["unit"])
             self.source_edit.setText(measurement["source_page"])
             self.evidence_edit.setText(measurement["evidence"])
-            index = self.dimension_combo.findData(measurement["dimension_key"])
+            dimension_key = (
+                measurement.get("dimension_key")
+                or suggest_dimension_key(measurement["name"])
+            )
+            index = self.dimension_combo.findData(dimension_key)
             self.dimension_combo.setCurrentIndex(index)
         else:
             self.source_edit.setText("Manual input")
@@ -185,10 +192,13 @@ class EstimateInputDialog(QDialog):
     def __init__(self, measurements, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Choose estimate types")
+        self.confirmed_measurements = canonicalize_dimensions(measurements)
+        self.manual_values = {}
         self.checkboxes = {}
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
-            "Select one or more estimates that have all required confirmed dimensions."
+            "Select the estimate types you need. Confirmed plan dimensions are "
+            "reused; enter any missing values below."
         ))
         for estimate_type in ESTIMATE_TYPES:
             missing = missing_estimate_dimensions(estimate_type, measurements)
@@ -196,18 +206,22 @@ class EstimateInputDialog(QDialog):
                 f"{estimate_type} — missing: {', '.join(missing)}"
             )
             checkbox = QCheckBox(label)
-            checkbox.setEnabled(not missing)
+            checkbox.toggled.connect(self._update_missing_dimensions)
             self.checkboxes[estimate_type] = checkbox
             layout.addWidget(checkbox)
+
+        self.missing_summary = QLabel("Select estimate types to see missing dimensions.")
+        layout.addWidget(self.missing_summary)
+        self.missing_panel = QWidget()
+        self.missing_form = QFormLayout(self.missing_panel)
+        layout.addWidget(self.missing_panel)
+        self.missing_fields = {}
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
             | QDialogButtonBox.StandardButton.Cancel
         )
         self.accept_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
-        self.accept_button.setEnabled(
-            any(checkbox.isEnabled() for checkbox in self.checkboxes.values())
-        )
         buttons.accepted.connect(self._accept_if_valid)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -218,12 +232,75 @@ class EstimateInputDialog(QDialog):
             if checkbox.isChecked()
         ]
 
+    def _update_missing_dimensions(self):
+        for key, field in self.missing_fields.items():
+            self.manual_values[key] = field.text()
+        while self.missing_form.rowCount():
+            self.missing_form.removeRow(0)
+
+        selected_types = self.selected_types()
+        missing_keys = []
+        for estimate_type in selected_types:
+            for key in ESTIMATE_REQUIREMENTS[estimate_type]:
+                if (
+                    key not in self.confirmed_measurements
+                    and key not in missing_keys
+                ):
+                    missing_keys.append(key)
+
+        self.missing_fields = {}
+        if not selected_types:
+            self.missing_summary.setText(
+                "Select estimate types to see missing dimensions."
+            )
+            return
+        if not missing_keys:
+            self.missing_summary.setText(
+                "All required dimensions are confirmed in Review."
+            )
+            return
+
+        self.missing_summary.setText(
+            "These dimensions are not confirmed in the plans. Enter the values "
+            "you want the estimate to use:"
+        )
+        for key in missing_keys:
+            label, unit = DIMENSION_DEFINITIONS[key]
+            field = QLineEdit(self.manual_values.get(key, ""))
+            field.setPlaceholderText("Enter value")
+            field.setValidator(QDoubleValidator(0.0, 10000000.0, 6, field))
+            self.missing_fields[key] = field
+            self.missing_form.addRow(f"{label} ({unit})", field)
+
+    def manual_dimensions(self):
+        dimensions = {}
+        for key, field in self.missing_fields.items():
+            text = field.text().strip()
+            label, unit = DIMENSION_DEFINITIONS[key]
+            if not text:
+                raise ValueError(f"Enter {label.lower()} ({unit}).")
+            value, _unit = normalize_dimension_value(text, unit, key)
+            if value == 0 and key not in {
+                "roof_overhang_ft", "pitch_rise_in",
+            }:
+                raise ValueError(f"{label} must be greater than zero.")
+            dimensions[key] = value
+        return dimensions
+
     def _accept_if_valid(self):
-        if not self.selected_types():
+        selected_types = self.selected_types()
+        if not selected_types:
             QMessageBox.warning(
                 self, "No estimate types selected",
-                "Select at least one ready estimate type.",
+                "Select at least one estimate type.",
             )
+            return
+        try:
+            dimensions = dict(self.confirmed_measurements)
+            dimensions.update(self.manual_dimensions())
+            calculate_selected_estimates(selected_types, dimensions)
+        except ValueError as error:
+            QMessageBox.warning(self, "Missing estimate dimensions", str(error))
             return
         self.accept()
 
@@ -1116,9 +1193,25 @@ class EstimatingApp(QMainWindow):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         try:
+            manual_dimensions = dialog.manual_dimensions()
+            dimensions.update(manual_dimensions)
+            sources.update({
+                key: "Estimator specified" for key in manual_dimensions
+            })
             items = calculate_selected_estimates(
                 dialog.selected_types(), dimensions, sources
             )
+            for key, value in manual_dimensions.items():
+                label, unit = DIMENSION_DEFINITIONS[key]
+                self.store.save_measurement(
+                    self.current_project_id,
+                    label,
+                    value,
+                    unit,
+                    "Estimator input",
+                    "Specified by estimator because the plan did not provide it.",
+                    key,
+                )
             self.store.save_estimate(self.current_project_id, items)
         except (ValueError, sqlite3.Error) as error:
             QMessageBox.critical(self, "Unable to calculate estimate", str(error))

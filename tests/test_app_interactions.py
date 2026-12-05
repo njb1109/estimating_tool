@@ -49,13 +49,12 @@ def test_unavailable_previous_copilot_default_migrates_to_auto():
     assert settings.values["copilot_model"] == "auto"
 
 
-def test_estimate_input_dialog_enables_only_categories_with_confirmed_dimensions():
+def test_estimate_input_dialog_prompts_for_dimensions_missing_from_the_plan():
     app = QApplication.instance() or QApplication([])
     dialog = interactive_app.EstimateInputDialog({
         "footprint_length_ft": 30,
         "footprint_width_ft": 40,
         "slab_thickness_in": 4,
-        "wall_length_ft": 30,
         "stud_spacing_in": 16,
     })
 
@@ -67,11 +66,15 @@ def test_estimate_input_dialog_enables_only_categories_with_confirmed_dimensions
     ]
     assert dialog.checkboxes["Concrete slab"].isEnabled()
     assert dialog.checkboxes["Wall framing"].isEnabled()
-    assert not dialog.checkboxes["Wall sheathing"].isEnabled()
-    assert not dialog.checkboxes["Roof sheathing"].isEnabled()
+    assert dialog.checkboxes["Wall sheathing"].isEnabled()
+    assert dialog.checkboxes["Roof sheathing"].isEnabled()
     dialog.checkboxes["Concrete slab"].setChecked(True)
-    dialog.checkboxes["Wall framing"].setChecked(True)
-    assert dialog.selected_types() == ["Concrete slab", "Wall framing"]
+    dialog.checkboxes["Wall sheathing"].setChecked(True)
+    assert dialog.selected_types() == ["Concrete slab", "Wall sheathing"]
+    assert set(dialog.missing_fields) == {"wall_height_ft", "sheet_area_ft2"}
+    dialog.missing_fields["wall_height_ft"].setText("9")
+    dialog.missing_fields["sheet_area_ft2"].setText("32")
+    assert dialog.manual_dimensions() == {"wall_height_ft": 9, "sheet_area_ft2": 32}
     dialog.close()
 
 
@@ -102,24 +105,22 @@ def test_candidate_measurement_requires_explicit_source_verification():
     app = QApplication.instance() or QApplication([])
     dialog = interactive_app.MeasurementReviewDialog(
         {
-            "name": "Footprint length",
-            "value": "24",
-            "unit": "in",
+            "name": "Wall length",
+            "value": "30",
+            "unit": "ft",
             "source_page": "plan.pdf — page 1",
             "evidence": "Dimension line.",
             "dimension_key": "",
         },
         requires_verification=True,
     )
-    dialog.dimension_combo.setCurrentIndex(
-        dialog.dimension_combo.findData("footprint_length_ft")
-    )
+    assert dialog.dimension_combo.currentData() == "footprint_width_ft"
 
     with pytest.raises(ValueError, match="confirm the candidate"):
         dialog.measurement()
 
     dialog.verification.setChecked(True)
-    assert dialog.measurement()["value"] == 2
+    assert dialog.measurement()["value"] == 30
     dialog.close()
 
 
@@ -391,6 +392,9 @@ def test_calculate_generates_selected_estimate_and_finalize_persists_it(
         def selected_types(self):
             return ["Concrete slab", "Wall framing"]
 
+        def manual_dimensions(self):
+            return {}
+
     monkeypatch.setattr(
         interactive_app, "EstimateInputDialog", SelectedEstimateDialog
     )
@@ -437,3 +441,55 @@ def test_calculate_generates_selected_estimate_and_finalize_persists_it(
     assert reopened_window.estimate_table.item(0, 8).text() == "Finalized"
     reopened_window.close()
     reopened_store.close()
+
+
+def test_calculate_prompts_for_and_saves_dimensions_missing_from_the_plan(
+    tmp_path, monkeypatch,
+):
+    app = QApplication.instance() or QApplication([])
+    store = ProjectStore(database_path=tmp_path / "missing-dimensions.sqlite3")
+    project_id = store.create_project("Missing dimensions")
+    window = EstimatingApp(project_store=store)
+    window.open_project(project_id)
+    store.save_measurement(
+        project_id, "Footprint length", 30, "ft", "plan.pdf — page 1",
+        "Exterior dimension", "footprint_length_ft",
+    )
+    store.save_measurement(
+        project_id, "Footprint width", 40, "ft", "plan.pdf — page 1",
+        "Exterior dimension", "footprint_width_ft",
+    )
+
+    class SelectedEstimateDialog:
+        def __init__(self, _measurements, _parent):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def selected_types(self):
+            return ["Wall sheathing"]
+
+        def manual_dimensions(self):
+            return {"wall_height_ft": 9, "sheet_area_ft2": 32}
+
+    monkeypatch.setattr(
+        interactive_app, "EstimateInputDialog", SelectedEstimateDialog
+    )
+
+    window.calculate()
+
+    assert window.estimate_table.rowCount() == 1
+    assert window.estimate_table.item(0, 1).text() == "Wall sheathing"
+    assert window.estimate_table.item(0, 2).text() == "40"
+    assert window.estimate_table.item(0, 4).text() == "42"
+    saved = {
+        item["dimension_key"]: item
+        for item in store.list_measurements(project_id)
+    }
+    assert saved["wall_height_ft"]["value"] == 9
+    assert saved["sheet_area_ft2"]["value"] == 32
+    assert saved["wall_height_ft"]["source_page"] == "Estimator input"
+    assert "Estimator specified" in window.estimate_table.item(0, 6).text()
+    window.close()
+    store.close()

@@ -8,6 +8,7 @@ from estimating_tool.estimates import (
     calculate_selected_estimate,
     calculate_selected_estimates,
     normalize_dimension_value,
+    suggest_dimension_key,
 )
 
 
@@ -59,6 +60,7 @@ def test_selected_estimate_uses_requested_type_and_dimensions():
             "footprint_length_ft": 30,
             "footprint_width_ft": 40,
             "wall_height_ft": 9,
+            "sheet_area_ft2": 32,
         },
     )
     roof_sheathing = calculate_selected_estimate(
@@ -68,6 +70,7 @@ def test_selected_estimate_uses_requested_type_and_dimensions():
             "footprint_width_ft": 40,
             "roof_overhang_ft": 2,
             "pitch_rise_in": 6,
+            "sheet_area_ft2": 32,
         },
     )
 
@@ -102,6 +105,17 @@ def test_measurement_units_convert_to_the_calculation_unit():
         24,
         "in",
     )
+    assert normalize_dimension_value("32", "sq ft", "sheet_area_ft2") == (
+        32,
+        "ft²",
+    )
+
+
+def test_dimension_name_recognition_maps_exterior_wall_length_to_width():
+    assert suggest_dimension_key("Overall exterior width") == "footprint_width_ft"
+    assert suggest_dimension_key("Wall length") == "footprint_width_ft"
+    assert suggest_dimension_key("Studs at 16 inches on center") == "stud_spacing_in"
+    assert suggest_dimension_key("Wall height") == "wall_height_ft"
 
 
 def test_multiple_estimate_types_reuse_confirmed_dimensions_and_sources():
@@ -129,4 +143,6 @@ def test_multiple_estimate_types_reuse_confirmed_dimensions_and_sources():
     assert items[0]["source_page"] == (
         "plan.pdf — page 1; plan.pdf — page 2"
     )
-    assert items[1]["source_page"] == "plan.pdf — page 3"
+    assert items[1]["source_page"] == (
+        "plan.pdf — page 1; plan.pdf — page 3"
+    )

@@ -6,6 +6,8 @@ from estimating_tool.estimates import (
     calculate_wall_sheathing,
     calculate_roof_sheathing,
     calculate_selected_estimate,
+    calculate_selected_estimates,
+    normalize_dimension_value,
 )
 
 
@@ -41,29 +43,31 @@ def test_roof_sheathing_acceptance_case():
 def test_selected_estimate_uses_requested_type_and_dimensions():
     slab = calculate_selected_estimate(
         "Concrete slab",
-        {"length_ft": 20, "width_ft": 30, "thickness_in": 4},
+        {
+            "footprint_length_ft": 20,
+            "footprint_width_ft": 30,
+            "slab_thickness_in": 4,
+        },
     )
     framing = calculate_selected_estimate(
         "Wall framing",
-        {"wall_length_ft": 30, "spacing_in": 16},
+        {"wall_length_ft": 30, "stud_spacing_in": 16},
     )
     wall_sheathing = calculate_selected_estimate(
         "Wall sheathing",
         {
-            "length_ft": 30,
-            "width_ft": 40,
+            "footprint_length_ft": 30,
+            "footprint_width_ft": 40,
             "wall_height_ft": 9,
-            "sheet_area_ft2": 32,
         },
     )
     roof_sheathing = calculate_selected_estimate(
         "Roof sheathing",
         {
-            "length_ft": 30,
-            "width_ft": 40,
-            "overhang_ft": 2,
+            "footprint_length_ft": 30,
+            "footprint_width_ft": 40,
+            "roof_overhang_ft": 2,
             "pitch_rise_in": 6,
-            "sheet_area_ft2": 32,
         },
     )
 
@@ -78,8 +82,51 @@ def test_selected_estimate_uses_requested_type_and_dimensions():
 
 
 def test_selected_estimate_rejects_missing_or_nonpositive_dimensions():
-    with pytest.raises(ValueError, match="Slab length"):
+    with pytest.raises(ValueError, match="Footprint length"):
         calculate_selected_estimate(
             "Concrete slab",
-            {"length_ft": 0, "width_ft": 30, "thickness_in": 4},
+            {
+                "footprint_length_ft": 0,
+                "footprint_width_ft": 30,
+                "slab_thickness_in": 4,
+            },
         )
+
+
+def test_measurement_units_convert_to_the_calculation_unit():
+    assert normalize_dimension_value("24", "in", "footprint_length_ft") == (
+        2,
+        "ft",
+    )
+    assert normalize_dimension_value("2", "ft", "slab_thickness_in") == (
+        24,
+        "in",
+    )
+
+
+def test_multiple_estimate_types_reuse_confirmed_dimensions_and_sources():
+    dimensions = {
+        "footprint_length_ft": 20,
+        "footprint_width_ft": 30,
+        "slab_thickness_in": 4,
+        "wall_length_ft": 30,
+        "stud_spacing_in": 16,
+    }
+    items = calculate_selected_estimates(
+        ["Concrete slab", "Wall framing"],
+        dimensions,
+        {
+            "footprint_length_ft": "plan.pdf — page 1",
+            "footprint_width_ft": "plan.pdf — page 1",
+            "slab_thickness_in": "plan.pdf — page 2",
+            "wall_length_ft": "plan.pdf — page 3",
+            "stud_spacing_in": "plan.pdf — page 3",
+        },
+    )
+
+    assert len(items) == 3
+    assert items[0]["final_quantity"] == "206 ft³ / 7.63 yd³"
+    assert items[0]["source_page"] == (
+        "plan.pdf — page 1; plan.pdf — page 2"
+    )
+    assert items[1]["source_page"] == "plan.pdf — page 3"

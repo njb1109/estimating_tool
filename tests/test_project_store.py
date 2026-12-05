@@ -54,6 +54,11 @@ def test_existing_project_database_migrates_metadata_columns(tmp_path):
         "(id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, original_name TEXT NOT NULL, "
         "stored_path TEXT NOT NULL, file_type TEXT NOT NULL, added_at TEXT NOT NULL)"
     )
+    connection.execute(
+        "CREATE TABLE measurements "
+        "(id INTEGER PRIMARY KEY, project_id INTEGER, name TEXT, value REAL, unit TEXT, "
+        "source_page TEXT, evidence TEXT, status TEXT)"
+    )
     connection.commit()
     connection.close()
 
@@ -63,6 +68,10 @@ def test_existing_project_database_migrates_metadata_columns(tmp_path):
     assert created_at == "Unknown"
     assert updated_at == "Unknown"
     assert store.list_plan_files(1) == []
+    measurement_columns = {
+        row[1] for row in store.connection.execute("PRAGMA table_info(measurements)")
+    }
+    assert "dimension_key" in measurement_columns
     store.close()
 
 
@@ -154,4 +163,59 @@ def test_estimate_draft_and_finalized_status_persist_per_project(tmp_path):
     }
     reopened.delete_project(project_id)
     assert reopened.get_estimate(project_id) is None
+    reopened.close()
+
+
+def test_confirmed_measurements_are_project_scoped_and_mark_estimates_stale(tmp_path):
+    source = tmp_path / "measurements.png"
+    source.write_bytes(b"plan image")
+    store = ProjectStore(database_path=tmp_path / "measurements.sqlite3")
+    project_id = store.create_project("Measurement project")
+    other_project_id = store.create_project("Other project")
+    plan = store.import_plan_file(project_id, source)
+    store.save_estimate(project_id, [{
+        "group": "Concrete",
+        "item": "Slab",
+        "base_quantity": "200 ft³",
+        "waste_factor": "3%",
+        "final_quantity": "206 ft³",
+        "unit": "ft³",
+        "source_page": "Manual input",
+        "assumptions": "Test dimensions",
+        "review_status": "Draft",
+    }])
+    store.add_candidate_observations(project_id, [{
+        "source_plan_id": plan["id"],
+        "source_page": "measurements.png — page 1",
+        "name": "Footprint length",
+        "value": "24",
+        "unit": "in",
+        "evidence": "Plan callout",
+        "uncertainty_status": "not_uncertain",
+    }])
+    candidate_id = store.list_candidate_observations(project_id)[0]["id"]
+
+    measurement_id = store.save_measurement(
+        project_id,
+        "Footprint length",
+        2,
+        "ft",
+        "measurements.png — page 1",
+        "Plan callout",
+        "footprint_length_ft",
+        candidate_id=candidate_id,
+    )
+
+    saved = store.list_measurements(project_id)
+    assert saved[0]["id"] == measurement_id
+    assert saved[0]["dimension_key"] == "footprint_length_ft"
+    assert store.list_measurements(other_project_id) == []
+    assert store.list_candidate_observations(project_id)[0]["status"] == "confirmed"
+    assert store.get_estimate(project_id)["status"] == "stale"
+    store.close()
+
+    reopened = ProjectStore(database_path=tmp_path / "measurements.sqlite3")
+    assert reopened.list_measurements(project_id)[0]["value"] == 2
+    reopened.delete_measurement(project_id, measurement_id)
+    assert reopened.list_measurements(project_id) == []
     reopened.close()

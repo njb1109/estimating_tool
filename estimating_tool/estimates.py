@@ -8,6 +8,31 @@ ESTIMATE_TYPES = (
     "Roof sheathing",
 )
 
+DIMENSION_DEFINITIONS = {
+    "footprint_length_ft": ("Footprint length", "ft"),
+    "footprint_width_ft": ("Footprint width", "ft"),
+    "slab_thickness_in": ("Slab thickness", "in"),
+    "wall_length_ft": ("Wall length", "ft"),
+    "stud_spacing_in": ("Stud spacing", "in"),
+    "wall_height_ft": ("Wall height", "ft"),
+    "roof_overhang_ft": ("Roof overhang on each side", "ft"),
+    "pitch_rise_in": ("Roof pitch rise per 12 in run", "in"),
+}
+
+ESTIMATE_REQUIREMENTS = {
+    "Concrete slab": (
+        "footprint_length_ft", "footprint_width_ft", "slab_thickness_in",
+    ),
+    "Wall framing": ("wall_length_ft", "stud_spacing_in"),
+    "Wall sheathing": (
+        "footprint_length_ft", "footprint_width_ft", "wall_height_ft",
+    ),
+    "Roof sheathing": (
+        "footprint_length_ft", "footprint_width_ft", "roof_overhang_ft",
+        "pitch_rise_in",
+    ),
+}
+
 
 def format_quantity(value, unit):
     if unit in ("pieces", "sheets"):
@@ -25,8 +50,57 @@ def _positive_measurement(measurements, key, label, allow_zero=False):
     return value
 
 
+def missing_estimate_dimensions(estimate_type, measurements):
+    if estimate_type not in ESTIMATE_REQUIREMENTS:
+        raise ValueError(f"Unsupported estimate type: {estimate_type}")
+    return [
+        DIMENSION_DEFINITIONS[key][0]
+        for key in ESTIMATE_REQUIREMENTS[estimate_type]
+        if key not in measurements
+    ]
+
+
+def normalize_dimension_value(value, unit, dimension_key):
+    if dimension_key not in DIMENSION_DEFINITIONS:
+        raise ValueError(f"Unsupported calculation dimension: {dimension_key}")
+    try:
+        numeric_value = float(value)
+    except (TypeError, ValueError) as error:
+        raise ValueError("Enter a numeric measurement value.") from error
+    if not math.isfinite(numeric_value) or numeric_value < 0:
+        raise ValueError("Measurement values must be finite and nonnegative.")
+
+    if not isinstance(unit, str) or not unit.strip():
+        raise ValueError("Enter a unit for the measurement.")
+    expected_unit = DIMENSION_DEFINITIONS[dimension_key][1]
+    normalized_unit = unit.strip().lower().replace(" ", "")
+    feet_units = {"ft", "foot", "feet", "'"}
+    inches_units = {"in", "inch", "inches", '"'}
+    if expected_unit == "ft":
+        if normalized_unit in feet_units:
+            return numeric_value, expected_unit
+        if normalized_unit in inches_units:
+            return numeric_value / 12, expected_unit
+    elif expected_unit == "in":
+        if normalized_unit in inches_units:
+            return numeric_value, expected_unit
+        if normalized_unit in feet_units:
+            return numeric_value * 12, expected_unit
+    raise ValueError(
+        f"Unit '{unit}' is not compatible with {DIMENSION_DEFINITIONS[dimension_key][0]}."
+    )
+
+
+def _estimate_source(estimate_type, sources):
+    references = dict.fromkeys(
+        sources.get(key, "Confirmed measurement")
+        for key in ESTIMATE_REQUIREMENTS[estimate_type]
+    )
+    return "; ".join(references)
+
+
 def _estimate_item(group, item, base_quantity, waste_factor, final_quantity,
-                   unit, assumptions):
+                   unit, assumptions, source_page):
     return {
         "group": group,
         "item": item,
@@ -34,7 +108,7 @@ def _estimate_item(group, item, base_quantity, waste_factor, final_quantity,
         "waste_factor": f"{waste_factor:.0%}",
         "final_quantity": str(final_quantity),
         "unit": unit,
-        "source_page": "Manual input",
+        "source_page": source_page,
         "assumptions": assumptions,
         "review_status": "Draft",
     }
@@ -110,12 +184,20 @@ def calculate_roof_sheathing(length_ft, width_ft, overhang_ft,
     }
 
 
-def calculate_selected_estimate(estimate_type, measurements):
+def calculate_selected_estimate(estimate_type, measurements, sources=None):
+    if estimate_type not in ESTIMATE_REQUIREMENTS:
+        raise ValueError(f"Unsupported estimate type: {estimate_type}")
+    sources = sources or {}
+    source_page = _estimate_source(estimate_type, sources)
     if estimate_type == "Concrete slab":
-        length = _positive_measurement(measurements, "length_ft", "slab length")
-        width = _positive_measurement(measurements, "width_ft", "slab width")
+        length = _positive_measurement(
+            measurements, "footprint_length_ft", "footprint length"
+        )
+        width = _positive_measurement(
+            measurements, "footprint_width_ft", "footprint width"
+        )
         thickness = _positive_measurement(
-            measurements, "thickness_in", "slab thickness"
+            measurements, "slab_thickness_in", "slab thickness"
         )
         result = calculate_slab(length, width, thickness)
         return [
@@ -127,6 +209,7 @@ def calculate_selected_estimate(estimate_type, measurements):
                 f"{result['final_quantity']} / {result['final_yards']}",
                 "ft³, yd³",
                 result["formula"],
+                source_page,
             )
         ]
 
@@ -135,7 +218,7 @@ def calculate_selected_estimate(estimate_type, measurements):
             measurements, "wall_length_ft", "wall length"
         )
         spacing = _positive_measurement(
-            measurements, "spacing_in", "stud spacing"
+            measurements, "stud_spacing_in", "stud spacing"
         )
         result = calculate_wall_framing(length, spacing)
         assumptions = (
@@ -151,6 +234,7 @@ def calculate_selected_estimate(estimate_type, measurements):
                 result["final_studs"],
                 "studs",
                 assumptions,
+                source_page,
             ),
             _estimate_item(
                 "Wood framing",
@@ -160,22 +244,21 @@ def calculate_selected_estimate(estimate_type, measurements):
                 f"{result['final_plates']:.2f}".rstrip("0").rstrip("."),
                 "linear ft",
                 assumptions,
+                source_page,
             ),
         ]
 
     if estimate_type == "Wall sheathing":
         length = _positive_measurement(
-            measurements, "length_ft", "building length"
+            measurements, "footprint_length_ft", "footprint length"
         )
         width = _positive_measurement(
-            measurements, "width_ft", "building width"
+            measurements, "footprint_width_ft", "footprint width"
         )
         wall_height = _positive_measurement(
             measurements, "wall_height_ft", "wall height"
         )
-        sheet_area = _positive_measurement(
-            measurements, "sheet_area_ft2", "sheet area"
-        )
+        sheet_area = 32
         result = calculate_wall_sheathing(
             length, width, wall_height, sheet_area
         )
@@ -193,25 +276,24 @@ def calculate_selected_estimate(estimate_type, measurements):
                 result["final_quantity"],
                 "sheets",
                 assumptions,
+                source_page,
             )
         ]
 
     if estimate_type == "Roof sheathing":
         length = _positive_measurement(
-            measurements, "length_ft", "building length"
+            measurements, "footprint_length_ft", "footprint length"
         )
         width = _positive_measurement(
-            measurements, "width_ft", "building width"
+            measurements, "footprint_width_ft", "footprint width"
         )
         overhang = _positive_measurement(
-            measurements, "overhang_ft", "roof overhang", allow_zero=True
+            measurements, "roof_overhang_ft", "roof overhang", allow_zero=True
         )
         pitch_rise = _positive_measurement(
             measurements, "pitch_rise_in", "roof pitch rise", allow_zero=True
         )
-        sheet_area = _positive_measurement(
-            measurements, "sheet_area_ft2", "sheet area"
-        )
+        sheet_area = 32
         pitch_multiplier = math.sqrt(1 + (pitch_rise / 12) ** 2)
         result = calculate_roof_sheathing(
             length, width, overhang, pitch_multiplier, sheet_area
@@ -230,7 +312,19 @@ def calculate_selected_estimate(estimate_type, measurements):
                 result["final_quantity"],
                 "sheets",
                 assumptions,
+                source_page,
             )
         ]
 
     raise ValueError(f"Unsupported estimate type: {estimate_type}")
+
+
+def calculate_selected_estimates(estimate_types, measurements, sources=None):
+    if not estimate_types:
+        raise ValueError("Select at least one estimate type.")
+    items = []
+    for estimate_type in estimate_types:
+        items.extend(
+            calculate_selected_estimate(estimate_type, measurements, sources)
+        )
+    return items

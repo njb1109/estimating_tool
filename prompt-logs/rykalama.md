@@ -491,3 +491,10 @@
 
 **Summary of response:** Traced the current data flow and found Calculate asks for fresh dimensions in a separate dialog; Review-table measurements are not used by calculations, and Copilot values remain unconfirmed. Asked whether to use saved Review dimensions or keep type-specific Calculate inputs, and whether to calculate one or multiple categories per estimate.
 **Files changed:** prompt-logs/rykalama.md
+
+## 2026-12-05 12:44 (local time)
+**Prompt:**
+> dimension_source=review_confirmed, estimate_scope=multiple
+
+**Summary of response:** Connected calculations to confirmed, dimension-mapped Review measurements and enabled multiple ready categories per estimate. Added explicit source verification for Copilot suggestions, unit conversion, persistence, stale-estimate protection, and updated the spec and tests.
+**Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, estimating_tool/project_store.py, spec.md, tests/test_estimates.py, tests/test_app_interactions.py, tests/test_project_store.py, prompt-logs/rykalama.md

@@ -1,8 +1,11 @@
+import math
 import json
 import sqlite3
 import shutil
 from pathlib import Path
 from uuid import uuid4
+
+from estimating_tool.estimates import DIMENSION_DEFINITIONS
 
 
 class ProjectStore:
@@ -46,6 +49,13 @@ class ProjectStore:
             "(id INTEGER PRIMARY KEY, project_id INTEGER, name TEXT, value REAL, unit TEXT, "
             "source_page TEXT, evidence TEXT, status TEXT)"
         )
+        measurement_columns = {
+            row[1] for row in self.connection.execute("PRAGMA table_info(measurements)")
+        }
+        if "dimension_key" not in measurement_columns:
+            self.connection.execute(
+                "ALTER TABLE measurements ADD COLUMN dimension_key TEXT NOT NULL DEFAULT ''"
+            )
         self.connection.execute(
             "CREATE TABLE IF NOT EXISTS project_estimates ("
             "project_id INTEGER PRIMARY KEY, status TEXT NOT NULL, "
@@ -289,7 +299,7 @@ class ProjectStore:
         return [dict(zip(columns, row)) for row in rows]
 
     def save_estimate(self, project_id, items, status="draft"):
-        if status not in {"draft", "finalized"}:
+        if status not in {"draft", "finalized", "stale"}:
             raise ValueError(f"Unsupported estimate status: {status}")
         if not isinstance(items, list) or not items:
             raise ValueError("An estimate must contain at least one line item.")
@@ -325,6 +335,140 @@ class ProjectStore:
         if row is None:
             return None
         return {"status": row[0], "items": json.loads(row[1])}
+
+    def save_measurement(self, project_id, name, value, unit, source_page,
+                         evidence, dimension_key, measurement_id=None,
+                         candidate_id=None):
+        if dimension_key not in DIMENSION_DEFINITIONS:
+            raise ValueError("Choose a supported calculation dimension.")
+        if not all(
+            isinstance(text, str) and text.strip()
+            for text in (name, unit, source_page, evidence)
+        ):
+            raise ValueError("Measurement name, unit, source, and evidence are required.")
+        try:
+            numeric_value = float(value)
+        except (TypeError, ValueError) as error:
+            raise ValueError("Measurement value must be numeric.") from error
+        if not math.isfinite(numeric_value) or numeric_value < 0:
+            raise ValueError("Measurement value must be finite and nonnegative.")
+        expected_unit = DIMENSION_DEFINITIONS[dimension_key][1]
+        if unit.strip() != expected_unit:
+            raise ValueError(
+                f"Store this dimension in {expected_unit} after unit conversion."
+            )
+        if numeric_value == 0 and dimension_key not in {
+            "roof_overhang_ft", "pitch_rise_in",
+        }:
+            raise ValueError("This calculation dimension must be greater than zero.")
+
+        try:
+            if self.connection.execute(
+                "SELECT 1 FROM projects WHERE id=?", (project_id,)
+            ).fetchone() is None:
+                raise ValueError(f"Project does not exist: {project_id}")
+            if candidate_id is not None:
+                candidate = self.connection.execute(
+                    "SELECT status FROM candidate_observations "
+                    "WHERE id=? AND project_id=?",
+                    (candidate_id, project_id),
+                ).fetchone()
+                if candidate is None or candidate[0] != "unconfirmed":
+                    raise ValueError(
+                        "The candidate no longer belongs to this project or is already confirmed."
+                    )
+
+            if measurement_id is None:
+                self.connection.execute(
+                    "DELETE FROM measurements WHERE project_id=? AND dimension_key=?",
+                    (project_id, dimension_key),
+                )
+                cursor = self.connection.execute(
+                    "INSERT INTO measurements "
+                    "(project_id, name, value, unit, source_page, evidence, status, "
+                    "dimension_key) VALUES (?, ?, ?, ?, ?, ?, 'confirmed', ?)",
+                    (
+                        project_id, name.strip(), numeric_value, unit.strip(),
+                        source_page.strip(), evidence.strip(), dimension_key,
+                    ),
+                )
+                measurement_id = cursor.lastrowid
+            else:
+                existing = self.connection.execute(
+                    "SELECT 1 FROM measurements WHERE id=? AND project_id=?",
+                    (measurement_id, project_id),
+                ).fetchone()
+                if existing is None:
+                    raise ValueError("The measurement no longer belongs to this project.")
+                self.connection.execute(
+                    "DELETE FROM measurements WHERE project_id=? AND dimension_key=? "
+                    "AND id<>?",
+                    (project_id, dimension_key, measurement_id),
+                )
+                self.connection.execute(
+                    "UPDATE measurements SET name=?, value=?, unit=?, source_page=?, "
+                    "evidence=?, status='confirmed', dimension_key=? "
+                    "WHERE id=? AND project_id=?",
+                    (
+                        name.strip(), numeric_value, unit.strip(), source_page.strip(),
+                        evidence.strip(), dimension_key, measurement_id, project_id,
+                    ),
+                )
+            if candidate_id is not None:
+                self.connection.execute(
+                    "UPDATE candidate_observations SET status='confirmed' "
+                    "WHERE id=? AND project_id=?",
+                    (candidate_id, project_id),
+                )
+            self.connection.execute(
+                "UPDATE projects SET updated_at=strftime('%Y-%m-%d %H:%M:%S', "
+                "'now', 'localtime') WHERE id=?",
+                (project_id,),
+            )
+            self.connection.execute(
+                "UPDATE project_estimates SET status='stale' WHERE project_id=?",
+                (project_id,),
+            )
+            self.connection.commit()
+        except (sqlite3.Error, ValueError):
+            self.connection.rollback()
+            raise
+        return measurement_id
+
+    def list_measurements(self, project_id):
+        rows = self.connection.execute(
+            "SELECT id, dimension_key, name, value, unit, source_page, evidence, status "
+            "FROM measurements WHERE project_id=? AND status='confirmed' "
+            "AND dimension_key<>'' ORDER BY id",
+            (project_id,),
+        )
+        columns = (
+            "id", "dimension_key", "name", "value", "unit", "source_page",
+            "evidence", "status",
+        )
+        return [dict(zip(columns, row)) for row in rows]
+
+    def delete_measurement(self, project_id, measurement_id):
+        try:
+            cursor = self.connection.execute(
+                "DELETE FROM measurements WHERE project_id=? AND id=?",
+                (project_id, measurement_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("The measurement no longer belongs to this project.")
+            self.connection.execute(
+                "UPDATE projects SET updated_at=strftime('%Y-%m-%d %H:%M:%S', "
+                "'now', 'localtime') WHERE id=?",
+                (project_id,),
+            )
+            self.connection.execute(
+                "UPDATE project_estimates SET status='stale' WHERE project_id=?",
+                (project_id,),
+            )
+            self.connection.commit()
+        except (sqlite3.Error, ValueError):
+            self.connection.rollback()
+            raise
 
     def delete_project(self, project_id):
         project_directory = self.projects_directory / str(project_id)

@@ -2,6 +2,8 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import pytest
+
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QImage, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
@@ -47,30 +49,77 @@ def test_unavailable_previous_copilot_default_migrates_to_auto():
     assert settings.values["copilot_model"] == "auto"
 
 
-def test_estimate_input_dialog_shows_fields_for_selected_type():
+def test_estimate_input_dialog_enables_only_categories_with_confirmed_dimensions():
     app = QApplication.instance() or QApplication([])
-    dialog = interactive_app.EstimateInputDialog()
+    dialog = interactive_app.EstimateInputDialog({
+        "footprint_length_ft": 30,
+        "footprint_width_ft": 40,
+        "slab_thickness_in": 4,
+        "wall_length_ft": 30,
+        "stud_spacing_in": 16,
+    })
 
-    assert [
-        dialog.type_combo.itemText(index)
-        for index in range(dialog.type_combo.count())
-    ] == [
+    assert list(dialog.checkboxes) == [
         "Concrete slab",
         "Wall framing",
         "Wall sheathing",
         "Roof sheathing",
     ]
+    assert dialog.checkboxes["Concrete slab"].isEnabled()
+    assert dialog.checkboxes["Wall framing"].isEnabled()
+    assert not dialog.checkboxes["Wall sheathing"].isEnabled()
+    assert not dialog.checkboxes["Roof sheathing"].isEnabled()
+    dialog.checkboxes["Concrete slab"].setChecked(True)
+    dialog.checkboxes["Wall framing"].setChecked(True)
+    assert dialog.selected_types() == ["Concrete slab", "Wall framing"]
+    dialog.close()
 
-    dialog.type_combo.setCurrentText("Wall framing")
 
-    assert dialog.form_stack.currentIndex() == 1
-    assert set(dialog.fields["Wall framing"]) == {
-        "wall_length_ft",
-        "spacing_in",
+def test_measurement_dialog_maps_and_converts_a_dimension():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.MeasurementReviewDialog()
+    dialog.dimension_combo.setCurrentIndex(
+        dialog.dimension_combo.findData("footprint_length_ft")
+    )
+    dialog.name_edit.setText("Plan footprint dimension")
+    dialog.value_edit.setText("24")
+    dialog.unit_edit.setText("in")
+    dialog.source_edit.setText("plan.pdf — page 1")
+    dialog.evidence_edit.setText("Dimension callout.")
+
+    assert dialog.measurement() == {
+        "dimension_key": "footprint_length_ft",
+        "name": "Plan footprint dimension",
+        "value": 2,
+        "unit": "ft",
+        "source_page": "plan.pdf — page 1",
+        "evidence": "Dimension callout.",
     }
-    dialog.fields["Wall framing"]["wall_length_ft"].setText("30")
-    dialog.fields["Wall framing"]["spacing_in"].setText("16")
-    assert dialog.measurements() == {"wall_length_ft": 30, "spacing_in": 16}
+    dialog.close()
+
+
+def test_candidate_measurement_requires_explicit_source_verification():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.MeasurementReviewDialog(
+        {
+            "name": "Footprint length",
+            "value": "24",
+            "unit": "in",
+            "source_page": "plan.pdf — page 1",
+            "evidence": "Dimension line.",
+            "dimension_key": "",
+        },
+        requires_verification=True,
+    )
+    dialog.dimension_combo.setCurrentIndex(
+        dialog.dimension_combo.findData("footprint_length_ft")
+    )
+
+    with pytest.raises(ValueError, match="confirm the candidate"):
+        dialog.measurement()
+
+    dialog.verification.setChecked(True)
+    assert dialog.measurement()["value"] == 2
     dialog.close()
 
 
@@ -314,7 +363,10 @@ def test_unconfirmed_candidates_are_shown_in_review_after_project_open(tmp_path)
     assert window.review_table.item(0, 1).text() == "30"
     assert window.review_table.item(0, 2).text() == "ft"
     assert window.review_table.item(0, 5).text() == "Unconfirmed; uncertain"
-    assert window.review_table.item(0, 6).text() == "Review before confirmation"
+    action_widget = window.review_table.cellWidget(0, 6)
+    assert action_widget.findChildren(interactive_app.QPushButton)[0].text() == (
+        "Review / confirm"
+    )
     window.close()
     store.close()
 
@@ -330,31 +382,42 @@ def test_calculate_generates_selected_estimate_and_finalize_persists_it(
     window.open_project(project_id)
 
     class SelectedEstimateDialog:
-        def __init__(self, _parent):
+        def __init__(self, _measurements, _parent):
             pass
 
         def exec(self):
             return QDialog.DialogCode.Accepted
 
-        def selected_type(self):
-            return "Wall framing"
-
-        def measurements(self):
-            return {"wall_length_ft": 30, "spacing_in": 16}
+        def selected_types(self):
+            return ["Concrete slab", "Wall framing"]
 
     monkeypatch.setattr(
         interactive_app, "EstimateInputDialog", SelectedEstimateDialog
     )
     monkeypatch.setattr(QMessageBox, "information", lambda *_args, **_kwargs: None)
+    for key, name, value, unit in (
+        ("footprint_length_ft", "Footprint length", 20, "ft"),
+        ("footprint_width_ft", "Footprint width", 30, "ft"),
+        ("slab_thickness_in", "Slab thickness", 4, "in"),
+        ("wall_length_ft", "Wall length", 30, "ft"),
+        ("stud_spacing_in", "Stud spacing", 16, "in"),
+    ):
+        store.save_measurement(
+            project_id, name, value, unit, "plan.pdf — page 1",
+            "Confirmed dimension", key,
+        )
 
     window.calculate()
 
     assert window.stack.currentWidget() == window.estimate_page
-    assert window.estimate_table.rowCount() == 2
-    assert window.estimate_table.item(0, 0).text() == "Wood framing"
-    assert window.estimate_table.item(0, 1).text() == "Studs"
-    assert window.estimate_table.item(0, 2).text() == "24"
-    assert window.estimate_table.item(0, 4).text() == "26"
+    assert window.estimate_table.rowCount() == 3
+    assert window.estimate_table.item(0, 0).text() == "Concrete"
+    assert window.estimate_table.item(0, 2).text() == "200 ft³ / 7.41 yd³"
+    assert window.estimate_table.item(0, 6).text() == "plan.pdf — page 1"
+    assert window.estimate_table.item(1, 0).text() == "Wood framing"
+    assert window.estimate_table.item(1, 1).text() == "Studs"
+    assert window.estimate_table.item(1, 2).text() == "24"
+    assert window.estimate_table.item(1, 4).text() == "26"
     assert window.estimate_table.item(0, 8).text() == "Draft"
     assert store.get_estimate(project_id)["status"] == "draft"
 
@@ -369,8 +432,8 @@ def test_calculate_generates_selected_estimate_and_finalize_persists_it(
     reopened_store = ProjectStore(database_path=database_path)
     reopened_window = EstimatingApp(project_store=reopened_store)
     reopened_window.open_project(project_id)
-    assert reopened_window.estimate_table.rowCount() == 2
-    assert reopened_window.estimate_table.item(0, 1).text() == "Studs"
+    assert reopened_window.estimate_table.rowCount() == 3
+    assert reopened_window.estimate_table.item(1, 1).text() == "Studs"
     assert reopened_window.estimate_table.item(0, 8).text() == "Finalized"
     reopened_window.close()
     reopened_store.close()

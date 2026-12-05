@@ -26,6 +26,15 @@ from estimating_tool.project_store import ProjectStore
 
 PRIMARY = "#2768A8"
 PRIMARY_HOVER = "#4A90D9"
+LEGACY_DEFAULT_MODEL = "gpt-5.4"
+
+
+def _configured_copilot_model(settings):
+    model = str(settings.value("copilot_model", DEFAULT_MODEL) or DEFAULT_MODEL).strip()
+    if model == LEGACY_DEFAULT_MODEL:
+        model = DEFAULT_MODEL
+        settings.setValue("copilot_model", model)
+    return model or DEFAULT_MODEL
 
 
 class AnalysisWorker(QThread):
@@ -527,9 +536,9 @@ class EstimatingApp(QMainWindow):
         dialog.setWindowTitle("GitHub Copilot settings")
         layout = QFormLayout(dialog)
         provider = QLabel("GitHub Copilot")
-        model = QLineEdit(str(self.settings.value("copilot_model", DEFAULT_MODEL)))
+        model = QLineEdit(_configured_copilot_model(self.settings))
         layout.addRow("Provider:", provider)
-        layout.addRow("Model name:", model)
+        layout.addRow("Model name (use auto for plan-compatible selection):", model)
         layout.addRow("", QLabel("Sign in with Copilot CLI before analyzing plan pages."))
         buttons = QHBoxLayout()
         save = QPushButton("Save settings")
@@ -652,7 +661,7 @@ class EstimatingApp(QMainWindow):
             QMessageBox.critical(self, "Unable to prepare plan pages", str(error))
             return
 
-        model = str(self.settings.value("copilot_model", DEFAULT_MODEL)).strip()
+        model = _configured_copilot_model(self.settings)
         page_list = "\n".join(page.source_reference for page in prepared_pages)
         answer = QMessageBox.question(
             self,

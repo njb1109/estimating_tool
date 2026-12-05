@@ -442,3 +442,10 @@
 
 **Summary of response:** Interpreted the new error as a missing Copilot CLI sign-in and looked up GitHub's current authentication steps. Prepared concise Windows instructions to install the CLI if needed, authenticate the account, and retry analysis.
 **Files changed:** prompt-logs/rykalama.md
+
+## 2026-12-05 12:12 (local time)
+**Prompt:**
+> [Pasted Image](file:///c%3A/Users/rykal/AppData/Roaming/Code/User/workspaceStorage/vscode-chat-images/image-1796497942537.png) I encountered another error. Seems to be the model is not available.
+
+**Summary of response:** Identified that the app's fixed default model is not enabled for this Copilot account. Changed the default to Auto model selection, migrated the old saved default, and added focused coverage and specification guidance.
+**Files changed:** estimating_tool/plan_analysis.py, estimating_tool/interactive_app.py, spec.md, tests/test_app_interactions.py, prompt-logs/rykalama.md

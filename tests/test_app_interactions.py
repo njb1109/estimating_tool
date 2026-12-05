@@ -30,6 +30,23 @@ def _write_png(path):
     assert image.save(str(path))
 
 
+def test_unavailable_previous_copilot_default_migrates_to_auto():
+    class Settings:
+        def __init__(self):
+            self.values = {"copilot_model": "gpt-5.4"}
+
+        def value(self, key, default=None):
+            return self.values.get(key, default)
+
+        def setValue(self, key, value):
+            self.values[key] = value
+
+    settings = Settings()
+
+    assert interactive_app._configured_copilot_model(settings) == "auto"
+    assert settings.values["copilot_model"] == "auto"
+
+
 def test_shell_starts_on_projects_and_can_navigate():
     app = QApplication.instance() or QApplication([])
     window = EstimatingApp()

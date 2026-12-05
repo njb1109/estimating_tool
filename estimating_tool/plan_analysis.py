@@ -11,7 +11,7 @@ from PySide6.QtGui import QImageReader
 from PySide6.QtPdf import QPdfDocument
 
 
-DEFAULT_MODEL = "gpt-5.4"
+DEFAULT_MODEL = "auto"
 MAX_PREPARED_PAGE_DIMENSION = 2048
 SUPPORTED_UNITS = {
     "ft", "foot", "feet", "in", "inch", "inches", "ft²", "sq ft", "square feet",

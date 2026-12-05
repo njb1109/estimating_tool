@@ -455,7 +455,7 @@ For each validation case, record the inputs entered, the observed result, and th
 - If a count divides evenly into whole pieces or sheets, do not add an unnecessary pre-waste piece; still apply the configured waste rule and final ceiling operation.
 - For an unsupported or corrupt PDF, PNG, or JPEG, show a clear import error, preserve the project and confirmed inputs, and do not create a successful estimate.
 - With Copilot unavailable or network access disabled, allow manual confirmed inputs and deterministic calculation. The application must not transmit plan or project data unless the estimator has explicitly approved selected pages.
-- If the user is not signed in to Copilot CLI, show a clear sign-in error and keep manual measurement entry usable.
+- If the user is not signed in to Copilot CLI, show a clear sign-in error with the `copilot login` command and keep manual measurement entry usable.
 - Default to `auto` model selection so accounts with limited model access can use an eligible model; if a configured specific model is unavailable, report the model error and let the estimator select `auto`.
 - If the Copilot SDK cannot be imported by the active Python interpreter, show that interpreter and the exact command to install the application requirements for it; keep manual measurement entry usable.
 - If a Copilot response is malformed, unsupported, or does not contain validated US customary values, keep it unconfirmed and report a review-needed or extraction-failure state rather than silently changing confirmed inputs.

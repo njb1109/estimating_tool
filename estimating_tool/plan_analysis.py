@@ -242,6 +242,12 @@ def request_copilot_candidates(pages, model=DEFAULT_MODEL, timeout=60):
 
     async def analyze():
         async with CopilotClient(mode="coding-agent") as client:
+            auth_status = await client.get_auth_status()
+            if not auth_status.is_authenticated:
+                raise PlanAnalysisError(
+                    "GitHub Copilot CLI is not signed in. Run `copilot login` "
+                    "in a terminal, then restart the app and try again."
+                )
             async with await client.create_session(
                 model=model.strip(),
                 tools={"available_tools": []},
@@ -252,11 +258,21 @@ def request_copilot_candidates(pages, model=DEFAULT_MODEL, timeout=60):
 
     try:
         response = asyncio.run(analyze())
+    except PlanAnalysisError:
+        raise
     except TimeoutError as error:
         raise PlanAnalysisError(
             "GitHub Copilot analysis timed out. Check the connection and try again."
         ) from error
     except Exception as error:
+        auth_error = (
+            "Session was not created with authentication info or custom provider"
+        )
+        if auth_error in str(error):
+            raise PlanAnalysisError(
+                "GitHub Copilot could not authenticate the analysis session. "
+                "Run `copilot login` in a terminal, restart the app, and try again."
+            ) from error
         raise PlanAnalysisError(
             f"GitHub Copilot request failed. Check Copilot sign-in and network access: {error}"
         ) from error

@@ -113,6 +113,9 @@ def test_copilot_request_contains_only_supplied_pages_and_returns_unconfirmed_ca
         async def __aexit__(self, *_args):
             return None
 
+        async def get_auth_status(self):
+            return SimpleNamespace(is_authenticated=True)
+
         async def create_session(self, model, tools):
             captured["model"] = model
             captured["tools"] = tools
@@ -160,6 +163,66 @@ def test_missing_copilot_sdk_reports_active_interpreter_and_install_command(monk
     assert "requirements.txt" in message
 
 
+def test_unauthenticated_copilot_cli_reports_login_command_and_skips_session(
+    monkeypatch,
+):
+    class FakeClient:
+        def __init__(self, mode):
+            assert mode == "coding-agent"
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def get_auth_status(self):
+            return SimpleNamespace(is_authenticated=False)
+
+        async def create_session(self, **_kwargs):
+            pytest.fail("Must not create a model session when Copilot is signed out.")
+
+    monkeypatch.setitem(
+        sys.modules, "copilot", SimpleNamespace(CopilotClient=FakeClient)
+    )
+
+    with pytest.raises(PlanAnalysisError, match="copilot login"):
+        request_copilot_candidates(
+            [PreparedPlanPage(1, "plan.png", 1, "image")],
+            "test-model",
+        )
+
+
+def test_missing_session_auth_error_gives_copilot_login_guidance(monkeypatch):
+    class FakeClient:
+        def __init__(self, mode):
+            assert mode == "coding-agent"
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def get_auth_status(self):
+            return SimpleNamespace(is_authenticated=True)
+
+        async def create_session(self, **_kwargs):
+            raise RuntimeError(
+                "Session was not created with authentication info or custom provider"
+            )
+
+    monkeypatch.setitem(
+        sys.modules, "copilot", SimpleNamespace(CopilotClient=FakeClient)
+    )
+
+    with pytest.raises(PlanAnalysisError, match="copilot login"):
+        request_copilot_candidates(
+            [PreparedPlanPage(1, "plan.png", 1, "image")],
+            "test-model",
+        )
+
+
 @pytest.mark.parametrize("response_text", [
     "not json",
     '{"wrong_shape":[]}',
@@ -187,6 +250,9 @@ def test_copilot_rejects_malformed_or_unmatched_observations(monkeypatch, respon
 
         async def __aexit__(self, *_args):
             return None
+
+        async def get_auth_status(self):
+            return SimpleNamespace(is_authenticated=True)
 
         async def create_session(self, **_kwargs):
             return FakeSession()

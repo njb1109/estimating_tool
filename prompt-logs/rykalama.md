@@ -393,3 +393,10 @@
 
 **Summary of response:** Explained that an API key is a secret credential an app uses to access an online service, like a password for the app. Advised keeping it private and noted this app stores it in Windows Credential Manager.
 **Files changed:** prompt-logs/rykalama.md
+
+## 2026-12-04 21:42 (local time)
+**Prompt:**
+> Where do you get the API key from?
+
+**Summary of response:** Directed the user to Anthropic's official Claude Console API keys page and summarized the steps to create and safely copy a Developer API key.
+**Files changed:** prompt-logs/rykalama.md

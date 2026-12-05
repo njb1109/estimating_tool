@@ -10,8 +10,8 @@ from PySide6.QtGui import QDoubleValidator, QFont
 from PySide6.QtWidgets import (
     QApplication, QAbstractItemView, QComboBox, QDialog, QDialogButtonBox,
     QHBoxLayout, QHeaderView, QLabel, QCheckBox, QLineEdit, QMainWindow, QProgressBar,
-    QPushButton, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
-    QWidget, QFileDialog, QMessageBox, QFormLayout,
+    QListWidget, QListWidgetItem, QPushButton, QStackedWidget, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget, QFileDialog, QMessageBox, QFormLayout,
 )
 
 from estimating_tool.estimates import (
@@ -424,7 +424,7 @@ class EstimatingApp(QMainWindow):
     def _build_upload_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setContentsMargins(28, 24, 8, 24)
         layout.setSpacing(12)
         layout.addWidget(self._page_title("Upload plans"))
 
@@ -445,6 +445,7 @@ class EstimatingApp(QMainWindow):
         self.plan_list.setWordWrap(True)
         self.plan_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.plan_list.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.plan_list.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
         self.plan_list.cellClicked.connect(self._select_upload_row)
         self.plan_list.itemChanged.connect(self._select_upload_checkmark)
         layout.addWidget(self.plan_list, 1)
@@ -454,8 +455,14 @@ class EstimatingApp(QMainWindow):
         self.plan_notes.setObjectName("planNotes")
         self.plan_notes.setPlaceholderText("Select an upload, enter a note, then press Enter.")
         self.plan_notes.returnPressed.connect(self.add_plan_note)
+        self.manage_plan_notes_button = QPushButton("Manage Notes")
+        self.manage_plan_notes_button.setObjectName("managePlanNotesButton")
+        self.manage_plan_notes_button.clicked.connect(self.manage_plan_notes)
         layout.addWidget(notes_label)
-        layout.addWidget(self.plan_notes)
+        notes_row = QHBoxLayout()
+        notes_row.addWidget(self.plan_notes, 1)
+        notes_row.addWidget(self.manage_plan_notes_button)
+        layout.addLayout(notes_row)
 
         row = QHBoxLayout()
         self.choose_files_button = QPushButton("Choose PDF or Images")
@@ -747,6 +754,77 @@ class EstimatingApp(QMainWindow):
         self.load_project_files()
         self.plan_list.selectRow(row)
         self.plan_notes.clear()
+        self.refresh_projects()
+
+    def manage_plan_notes(self):
+        row = self.plan_list.currentRow()
+        if self.current_project_id is None or row < 0:
+            QMessageBox.information(
+                self, "Select an upload", "Select an upload before managing its notes."
+            )
+            return
+
+        filename_item = self.plan_list.item(row, 0)
+        plan_id = filename_item.data(Qt.UserRole)
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Manage notes for {filename_item.text()}")
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel("Double-click a note to edit it."))
+
+        notes_list = QListWidget()
+        notes_list.setObjectName("planNotesList")
+        notes_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        for note in self.plan_list.item(row, 5).text().splitlines():
+            item = QListWidgetItem(note)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
+            notes_list.addItem(item)
+        layout.addWidget(notes_list)
+
+        note_actions = QHBoxLayout()
+        edit_note_button = QPushButton("Edit Selected")
+        edit_note_button.setObjectName("editSelectedNoteButton")
+
+        def edit_selected_note():
+            item = notes_list.currentItem()
+            if item is not None:
+                notes_list.editItem(item)
+
+        edit_note_button.clicked.connect(edit_selected_note)
+        delete_note_button = QPushButton("Delete Selected")
+        delete_note_button.setObjectName("deleteSelectedNotesButton")
+
+        def delete_selected_notes():
+            for item in notes_list.selectedItems():
+                notes_list.takeItem(notes_list.row(item))
+
+        delete_note_button.clicked.connect(delete_selected_notes)
+        note_actions.addWidget(edit_note_button)
+        note_actions.addWidget(delete_note_button)
+        note_actions.addStretch()
+        layout.addLayout(note_actions)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.Save | QDialogButtonBox.Cancel
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        notes = [
+            notes_list.item(index).text().strip()
+            for index in range(notes_list.count())
+        ]
+        try:
+            self.store.set_plan_notes(
+                self.current_project_id, plan_id, notes
+            )
+        except (ValueError, sqlite3.Error) as error:
+            QMessageBox.critical(self, "Unable to update notes", str(error))
+            return
+        self.load_project_files()
+        self.plan_list.selectRow(row)
         self.refresh_projects()
 
     def choose_plan_files(self):

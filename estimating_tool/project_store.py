@@ -226,6 +226,28 @@ class ProjectStore:
         self.connection.commit()
         return updated_notes
 
+    def set_plan_notes(self, project_id, plan_id, notes):
+        updated_notes = "\n".join(
+            note.strip() for note in notes if note.strip()
+        )
+        try:
+            cursor = self.connection.execute(
+                "UPDATE project_plans SET notes=? WHERE id=? AND project_id=?",
+                (updated_notes, plan_id, project_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Select an upload belonging to the active project.")
+            self.connection.execute(
+                "UPDATE projects SET updated_at=strftime('%Y-%m-%d %H:%M:%S', "
+                "'now', 'localtime') WHERE id=?",
+                (project_id,),
+            )
+            self.connection.commit()
+        except sqlite3.Error:
+            self.connection.rollback()
+            raise
+        return updated_notes
+
     def update_plan_page_count(self, project_id, plan_id, page_count):
         try:
             cursor = self.connection.execute(

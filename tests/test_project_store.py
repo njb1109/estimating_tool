@@ -42,6 +42,29 @@ def test_plan_files_are_project_scoped_persistent_and_deleted(tmp_path):
     reopened.close()
 
 
+def test_set_plan_notes_edits_and_clears_notes_for_only_the_owned_upload(tmp_path):
+    source = tmp_path / "plan.pdf"
+    source.write_bytes(b"plan")
+    store = ProjectStore(database_path=tmp_path / "projects.sqlite3")
+    first_project = store.create_project("First")
+    second_project = store.create_project("Second")
+    plan = store.import_plan_file(first_project, source)
+    store.add_plan_note(first_project, plan["id"], "Original note")
+
+    updated = store.set_plan_notes(
+        first_project, plan["id"], ["Edited note", "Second note"]
+    )
+    assert updated == "Edited note\nSecond note"
+    assert store.list_plan_files(first_project)[0]["notes"] == updated
+
+    with pytest.raises(ValueError, match="belonging to the active project"):
+        store.set_plan_notes(second_project, plan["id"], ["Wrong project"])
+
+    assert store.set_plan_notes(first_project, plan["id"], []) == ""
+    assert store.list_plan_files(first_project)[0]["notes"] == ""
+    store.close()
+
+
 def test_existing_project_database_migrates_metadata_columns(tmp_path):
     import sqlite3
 

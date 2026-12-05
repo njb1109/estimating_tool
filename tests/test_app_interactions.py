@@ -7,7 +7,10 @@ import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QImage, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QPushButton, QTableWidget
+from PySide6.QtWidgets import (
+    QApplication, QDialog, QHeaderView, QLineEdit, QListWidget, QMessageBox,
+    QPushButton, QTableWidget,
+)
 
 from estimating_tool import interactive_app
 from estimating_tool.interactive_app import EstimatingApp
@@ -38,6 +41,24 @@ def _accept_with_all_pages_selected(dialog):
     )
     assert select_all_button is not None
     select_all_button.click()
+    return QDialog.DialogCode.Accepted
+
+
+def _edit_and_delete_selected_notes(dialog):
+    notes_list = dialog.findChild(QListWidget, "planNotesList")
+    assert notes_list is not None
+    notes_list.setCurrentRow(0)
+    edit_button = dialog.findChild(QPushButton, "editSelectedNoteButton")
+    assert edit_button is not None
+    edit_button.click()
+    editor = notes_list.findChild(QLineEdit)
+    assert editor is not None
+    editor.setText("Edited note")
+    QTest.keyClick(editor, Qt.Key.Key_Enter)
+    notes_list.setCurrentRow(1)
+    delete_button = dialog.findChild(QPushButton, "deleteSelectedNotesButton")
+    assert delete_button is not None
+    delete_button.click()
     return QDialog.DialogCode.Accepted
 
 
@@ -204,6 +225,43 @@ def test_upload_checkbox_also_selects_its_file_row(tmp_path):
     window.plan_notes.setText("Check the uploaded plan.")
     window.plan_notes.returnPressed.emit()
     assert window.plan_list.item(0, 5).text() == "Check the uploaded plan."
+    window.close()
+    store.close()
+
+
+def test_upload_notes_can_be_edited_and_deleted_and_notes_column_stretches(
+    tmp_path, monkeypatch
+):
+    app = QApplication.instance() or QApplication([])
+    source = tmp_path / "plan.png"
+    _write_png(source)
+    store = ProjectStore(database_path=tmp_path / "projects.sqlite3")
+    project_id = store.create_project("Notes project")
+    plan = store.import_plan_file(project_id, source)
+    store.add_plan_note(project_id, plan["id"], "Long note " * 80)
+    store.add_plan_note(project_id, plan["id"], "Note to remove")
+    window = EstimatingApp(project_store=store)
+    window.open_project(project_id)
+    window.plan_list.setCurrentCell(0, 0)
+    window.show()
+    app.processEvents()
+
+    header = window.plan_list.horizontalHeader()
+    assert header.sectionResizeMode(5) == QHeaderView.Stretch
+    assert (
+        header.sectionViewportPosition(5) + header.sectionSize(5)
+        == window.plan_list.viewport().width()
+    )
+    assert (
+        window.plan_list.rowHeight(0)
+        > window.plan_list.verticalHeader().defaultSectionSize()
+    )
+    monkeypatch.setattr(QDialog, "exec", _edit_and_delete_selected_notes)
+    window.manage_plan_notes_button.click()
+
+    notes = store.list_plan_files(project_id)[0]["notes"]
+    assert notes == "Edited note"
+    assert window.plan_list.item(0, 5).text() == "Edited note"
     window.close()
     store.close()
 

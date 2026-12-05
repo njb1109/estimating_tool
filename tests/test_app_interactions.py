@@ -170,7 +170,7 @@ def test_declining_page_consent_never_starts_an_api_request(tmp_path, monkeypatc
     )
     monkeypatch.setattr(
         interactive_app,
-        "request_claude_candidates",
+        "request_copilot_candidates",
         lambda *_args, **_kwargs: requests.append(True),
     )
 
@@ -205,15 +205,13 @@ def test_approved_pages_are_sent_and_saved_only_as_unconfirmed_candidates(
         "exec",
         lambda _dialog: QDialog.DialogCode.Accepted,
     )
-    monkeypatch.setattr(interactive_app, "load_api_key", lambda: "test-key")
-
     def approve_pages(_parent, _title, text, *_args, **_kwargs):
         consent_prompts.append(text)
         return QMessageBox.StandardButton.Yes
 
-    def analyze(pages, api_key, model):
+    def analyze(pages, model):
         sent_pages.extend(pages)
-        request_settings.append((api_key, model))
+        request_settings.append(model)
         return [{
             "source_plan_id": plan["id"],
             "source_page": source_reference,
@@ -227,7 +225,7 @@ def test_approved_pages_are_sent_and_saved_only_as_unconfirmed_candidates(
         }]
 
     monkeypatch.setattr(QMessageBox, "question", approve_pages)
-    monkeypatch.setattr(interactive_app, "request_claude_candidates", analyze)
+    monkeypatch.setattr(interactive_app, "request_copilot_candidates", analyze)
 
     window.analyze_pages()
     worker = window.analysis_worker
@@ -237,8 +235,7 @@ def test_approved_pages_are_sent_and_saved_only_as_unconfirmed_candidates(
 
     assert len(sent_pages) == 1
     assert sent_pages[0].source_reference == source_reference
-    assert request_settings[0][0] == "test-key"
-    assert request_settings[0][1]
+    assert request_settings[0]
     assert source_reference in consent_prompts[0]
     saved = store.list_candidate_observations(project_id)
     assert len(saved) == 1

@@ -16,13 +16,9 @@ from PySide6.QtWidgets import (
 
 from estimating_tool.plan_analysis import (
     DEFAULT_MODEL,
-    CredentialStoreError,
     PlanAnalysisError,
-    delete_api_key,
-    load_api_key,
     prepare_plan_page,
-    request_claude_candidates,
-    save_api_key,
+    request_copilot_candidates,
 )
 from estimating_tool.plan_metadata import format_file_size, get_plan_page_count
 from estimating_tool.project_store import ProjectStore
@@ -37,11 +33,10 @@ class AnalysisWorker(QThread):
     failed = Signal(str)
     cancelled = Signal()
 
-    def __init__(self, project_id, pages, api_key, model):
+    def __init__(self, project_id, pages, model):
         super().__init__()
         self.project_id = project_id
         self.pages = pages
-        self.api_key = api_key
         self.model = model
         self.cancel_requested = Event()
 
@@ -53,9 +48,7 @@ class AnalysisWorker(QThread):
             self.cancelled.emit()
             return
         try:
-            candidates = request_claude_candidates(
-                self.pages, self.api_key, self.model
-            )
+            candidates = request_copilot_candidates(self.pages, self.model)
         except PlanAnalysisError as error:
             if self.cancel_requested.is_set():
                 self.cancelled.emit()
@@ -221,16 +214,16 @@ class EstimatingApp(QMainWindow):
         self.process_button.setObjectName("processPlansButton")
         self.analyze_button = QPushButton("Analyze Selected Pages")
         self.analyze_button.setObjectName("analyzePagesButton")
-        self.api_settings_button = QPushButton("Claude API Settings")
-        self.api_settings_button.setObjectName("claudeApiSettingsButton")
+        self.copilot_settings_button = QPushButton("Copilot Settings")
+        self.copilot_settings_button.setObjectName("copilotSettingsButton")
         self.choose_files_button.clicked.connect(self.choose_plan_files)
         self.process_button.clicked.connect(self.prepare_plans)
         self.analyze_button.clicked.connect(self.analyze_pages)
-        self.api_settings_button.clicked.connect(self.configure_api_settings)
+        self.copilot_settings_button.clicked.connect(self.configure_copilot_settings)
         row.addWidget(self.choose_files_button)
         row.addWidget(self.process_button)
         row.addWidget(self.analyze_button)
-        row.addWidget(self.api_settings_button)
+        row.addWidget(self.copilot_settings_button)
         row.addStretch()
         layout.addLayout(row)
 
@@ -529,20 +522,15 @@ class EstimatingApp(QMainWindow):
         QMessageBox.information(self, "Preparation complete",
                                 "Plan pages are prepared locally. Original source files remain available.")
 
-    def configure_api_settings(self):
+    def configure_copilot_settings(self):
         dialog = QDialog(self)
-        dialog.setWindowTitle("Claude API settings")
+        dialog.setWindowTitle("GitHub Copilot settings")
         layout = QFormLayout(dialog)
-        provider = QLabel("Anthropic Claude")
-        model = QLineEdit(str(self.settings.value("claude_model", DEFAULT_MODEL)))
-        key = QLineEdit()
-        key.setEchoMode(QLineEdit.EchoMode.Password)
-        key.setPlaceholderText("Leave blank to keep the saved key.")
-        remove_key = QCheckBox("Remove saved API key")
+        provider = QLabel("GitHub Copilot")
+        model = QLineEdit(str(self.settings.value("copilot_model", DEFAULT_MODEL)))
         layout.addRow("Provider:", provider)
         layout.addRow("Model name:", model)
-        layout.addRow("API key:", key)
-        layout.addRow("", remove_key)
+        layout.addRow("", QLabel("Sign in with Copilot CLI before analyzing plan pages."))
         buttons = QHBoxLayout()
         save = QPushButton("Save settings")
         cancel = QPushButton("Cancel")
@@ -555,19 +543,11 @@ class EstimatingApp(QMainWindow):
             return
         model_name = model.text().strip()
         if not model_name:
-            QMessageBox.warning(self, "Invalid model", "Enter an Anthropic Claude model name.")
+            QMessageBox.warning(self, "Invalid model", "Enter a GitHub Copilot model name.")
             return
-        try:
-            if remove_key.isChecked():
-                delete_api_key()
-            elif key.text():
-                save_api_key(key.text())
-        except CredentialStoreError as error:
-            QMessageBox.critical(self, "Unable to save API settings", str(error))
-            return
-        self.settings.setValue("claude_model", model_name)
+        self.settings.setValue("copilot_model", model_name)
         QMessageBox.information(
-            self, "API settings saved", "Claude model settings were saved locally."
+            self, "Copilot settings saved", "Copilot model settings were saved locally."
         )
 
     def _select_pages_for_analysis(self, plans):
@@ -672,12 +652,12 @@ class EstimatingApp(QMainWindow):
             QMessageBox.critical(self, "Unable to prepare plan pages", str(error))
             return
 
-        model = str(self.settings.value("claude_model", DEFAULT_MODEL)).strip()
+        model = str(self.settings.value("copilot_model", DEFAULT_MODEL)).strip()
         page_list = "\n".join(page.source_reference for page in prepared_pages)
         answer = QMessageBox.question(
             self,
-            "Send plan pages to Anthropic Claude?",
-            "Only these prepared pages will be sent to Anthropic Claude "
+            "Send plan pages to GitHub Copilot?",
+            "Only these prepared pages will be sent to GitHub Copilot "
             f"using model {model}:\n\n{page_list}\n\n"
             "No other project files or pages will be sent.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -688,49 +668,8 @@ class EstimatingApp(QMainWindow):
             self.process_status.setText("Cancelled: no plan data was sent.")
             return
 
-        try:
-            api_key = load_api_key()
-        except CredentialStoreError as error:
-            self.progress.setValue(0)
-            self.process_status.setText(
-                "API setup required; manual entry remains available."
-            )
-            QMessageBox.critical(self, "API setup unavailable", str(error))
-            return
-        if not api_key:
-            answer = QMessageBox.question(
-                self,
-                "API key required",
-                "No Anthropic API key is configured. Open Claude API settings now?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.Yes,
-            )
-            if answer != QMessageBox.StandardButton.Yes:
-                self.progress.setValue(0)
-                self.process_status.setText(
-                    "API key not configured; manual entry remains available."
-                )
-                return
-            self.configure_api_settings()
-            try:
-                api_key = load_api_key()
-            except CredentialStoreError as error:
-                self.progress.setValue(0)
-                self.process_status.setText(
-                    "API setup failed; manual entry remains available."
-                )
-                QMessageBox.critical(self, "API setup unavailable", str(error))
-                return
-            if not api_key:
-                self.progress.setValue(0)
-                self.process_status.setText(
-                    "API key not configured; manual entry remains available."
-                )
-                return
-            model = str(self.settings.value("claude_model", DEFAULT_MODEL)).strip()
-
         self.analysis_worker = AnalysisWorker(
-            self.current_project_id, prepared_pages, api_key, model
+            self.current_project_id, prepared_pages, model
         )
         self.analysis_worker.completed.connect(self._analysis_completed)
         self.analysis_worker.failed.connect(self._analysis_failed)
@@ -738,7 +677,7 @@ class EstimatingApp(QMainWindow):
         self.analysis_worker.finished.connect(self.analysis_worker.deleteLater)
         self.analyze_button.setEnabled(False)
         self.cancel_button.setEnabled(True)
-        self.process_status.setText("Sending approved pages to Anthropic Claude...")
+        self.process_status.setText("Sending approved pages to GitHub Copilot...")
         self.progress.setRange(0, 0)
         self.analysis_worker.start()
 
@@ -774,9 +713,9 @@ class EstimatingApp(QMainWindow):
         self.analyze_button.setEnabled(True)
         self.cancel_button.setEnabled(True)
         self.process_status.setText(
-            "Claude analysis failed; manual entry remains available."
+            "Copilot analysis failed; manual entry remains available."
         )
-        QMessageBox.critical(self, "Claude analysis failed", message)
+        QMessageBox.critical(self, "Copilot analysis failed", message)
 
     def _analysis_cancelled(self):
         self.analysis_worker = None
@@ -820,7 +759,7 @@ class EstimatingApp(QMainWindow):
             self.analysis_worker.cancel()
             self.cancel_button.setEnabled(False)
             self.process_status.setText(
-                "Cancellation requested; waiting for the active Claude request to finish."
+                "Cancellation requested; waiting for the active Copilot request to finish."
             )
             return
         self.progress.setValue(0)

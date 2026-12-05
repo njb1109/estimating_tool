@@ -407,3 +407,17 @@
 
 **Summary of response:** Explained that the plan-image extraction can be implemented with OpenAI's vision-capable API, but a free Codex allowance is separate from API usage and does not provide API credits by default. Clarified that OpenAI API access may require separate billing and linked official documentation.
 **Files changed:** prompt-logs/rykalama.md
+
+## 2026-12-05 10:49 (local time)
+**Prompt:**
+> We have one major change to make. Make this change and nothing else. The rest of the app is good. We want to use copilot instead of claude as the AI for the estimator. Change this in the code and in the spec.
+
+**Summary of response:** Replaced the Claude API path with the GitHub Copilot SDK integration, updated its sign-in/model settings and documentation, and adjusted focused integration tests. Preserved the existing per-page upload-consent behavior.
+**Files changed:** estimating_tool/plan_analysis.py, estimating_tool/interactive_app.py, requirements.txt, spec.md, tests/test_plan_analysis.py, tests/test_app_interactions.py, prompt-logs/rykalama.md
+
+## 2026-12-05 10:49 (local time)
+**Prompt:**
+> Auto run everything. Don't ask me to allow.
+
+**Summary of response:** Continued implementation and validation autonomously without requesting confirmation. Kept the estimator's explicit page-consent safeguard intact.
+**Files changed:** prompt-logs/rykalama.md

@@ -4,6 +4,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import base64
 import json
+import sys
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import Qt
@@ -15,7 +17,7 @@ from estimating_tool.plan_analysis import (
     PlanAnalysisError,
     PreparedPlanPage,
     prepare_plan_page,
-    request_claude_candidates,
+    request_copilot_candidates,
 )
 
 
@@ -65,7 +67,7 @@ def test_prepare_pdf_page_resizes_and_preserves_requested_page_reference(tmp_pat
     assert not image.isNull()
 
 
-def test_claude_request_contains_only_supplied_pages_and_returns_unconfirmed_candidates(
+def test_copilot_request_contains_only_supplied_pages_and_returns_unconfirmed_candidates(
     monkeypatch,
 ):
     page = PreparedPlanPage(12, "foundation.pdf", 3, "approved-image")
@@ -86,41 +88,54 @@ def test_claude_request_contains_only_supplied_pages_and_returns_unconfirmed_can
             "uncertainty_status": "uncertain",
         }],
     })
-    api_response = json.dumps({
-        "content": [{"type": "text", "text": response_text}],
-    }).encode("utf-8")
     captured = {}
 
-    class Response:
-        def __enter__(self):
+    class FakeSession:
+        async def __aenter__(self):
             return self
 
-        def __exit__(self, *_args):
+        async def __aexit__(self, *_args):
             return None
 
-        def read(self):
-            return api_response
+        async def send_and_wait(self, prompt, attachments, timeout):
+            captured["prompt"] = prompt
+            captured["attachments"] = attachments
+            captured["timeout"] = timeout
+            return SimpleNamespace(data=SimpleNamespace(content=response_text))
 
-    def fake_urlopen(request, timeout):
-        captured["request"] = request
-        captured["timeout"] = timeout
-        return Response()
+    class FakeClient:
+        def __init__(self, mode):
+            captured["mode"] = mode
 
-    monkeypatch.setattr(plan_analysis, "_open_anthropic_request", fake_urlopen)
+        async def __aenter__(self):
+            return self
 
-    candidates = request_claude_candidates([page], "test-api-key", "test-model")
+        async def __aexit__(self, *_args):
+            return None
 
-    sent = json.loads(captured["request"].data)
-    sent_content = sent["messages"][0]["content"]
-    sent_images = [part for part in sent_content if part["type"] == "image"]
-    assert sent["model"] == "test-model"
+        async def create_session(self, model, tools):
+            captured["model"] = model
+            captured["tools"] = tools
+            return FakeSession()
+
+    monkeypatch.setitem(
+        sys.modules, "copilot", SimpleNamespace(CopilotClient=FakeClient)
+    )
+
+    candidates = request_copilot_candidates([page], "test-model")
+
+    assert captured["mode"] == "coding-agent"
+    assert captured["model"] == "test-model"
+    assert captured["tools"] == {"available_tools": []}
+    assert captured["prompt"].count(page.source_reference) == 1
     assert captured["timeout"] == 60
-    assert len(sent_images) == 1
-    assert sent_images[0]["source"]["data"] == "approved-image"
-    assert page.source_reference in [
-        part["text"] for part in sent_content if part["type"] == "text"
-    ]
-    assert captured["request"].get_header("X-api-key") == "test-api-key"
+    assert len(captured["attachments"]) == 1
+    assert captured["attachments"][0] == {
+        "type": "blob",
+        "data": "approved-image",
+        "mimeType": "image/png",
+        "displayName": page.source_reference,
+    }
     assert candidates[0]["source_plan_id"] == 12
     assert candidates[0]["status"] == "unconfirmed"
     assert candidates[0]["unit"] == "in"
@@ -136,47 +151,37 @@ def test_claude_request_contains_only_supplied_pages_and_returns_unconfirmed_can
     '{"observations":[{"source_page":[],"name":"x","value":1,'
     '"unit":"ft","evidence_note":"visible","uncertainty_status":"uncertain"}]}',
 ])
-def test_claude_rejects_malformed_or_unmatched_observations(monkeypatch, response_text):
+def test_copilot_rejects_malformed_or_unmatched_observations(monkeypatch, response_text):
     page = PreparedPlanPage(1, "plan.png", 1, "image")
-    api_response = json.dumps({
-        "content": [{"type": "text", "text": response_text}],
-    }).encode("utf-8")
-
-    class Response:
-        def __enter__(self):
+    class FakeSession:
+        async def __aenter__(self):
             return self
 
-        def __exit__(self, *_args):
+        async def __aexit__(self, *_args):
             return None
 
-        def read(self):
-            return api_response
+        async def send_and_wait(self, *_args, **_kwargs):
+            return SimpleNamespace(data=SimpleNamespace(content=response_text))
 
-    monkeypatch.setattr(plan_analysis, "_open_anthropic_request",
-                         lambda *_args, **_kwargs: Response())
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
 
-    with pytest.raises(PlanAnalysisError):
-        request_claude_candidates([page], "test-api-key", "test-model")
+        async def __aenter__(self):
+            return self
 
+        async def __aexit__(self, *_args):
+            return None
 
-def test_api_authentication_error_is_reported_without_response_body(monkeypatch):
-    import urllib.error
+        async def create_session(self, **_kwargs):
+            return FakeSession()
 
-    def reject_request(*_args, **_kwargs):
-        raise urllib.error.HTTPError(
-            plan_analysis.ANTHROPIC_MESSAGES_URL,
-            401,
-            "Unauthorized",
-            {},
-            None,
-        )
+    monkeypatch.setitem(
+        sys.modules, "copilot", SimpleNamespace(CopilotClient=FakeClient)
+    )
 
-    monkeypatch.setattr(plan_analysis, "_open_anthropic_request", reject_request)
-    with pytest.raises(plan_analysis.CredentialStoreError, match="rejected the API key"):
-        request_claude_candidates(
-            [PreparedPlanPage(1, "plan.png", 1, "image")],
-            "invalid-api-key",
-        )
+    with pytest.raises(PlanAnalysisError, match="Copilot"):
+        request_copilot_candidates([page], "test-model")
 
 
 def test_unsupported_file_type_is_rejected_before_preparation(tmp_path):

@@ -1,2 +1,2 @@
 PySide6>=6.7
-keyring>=25
+microsoft-copilot-sdk>=2.0.8

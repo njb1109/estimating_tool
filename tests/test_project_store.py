@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from estimating_tool.project_store import ProjectStore
 
 
@@ -61,4 +63,64 @@ def test_existing_project_database_migrates_metadata_columns(tmp_path):
     assert created_at == "Unknown"
     assert updated_at == "Unknown"
     assert store.list_plan_files(1) == []
+    store.close()
+
+
+def test_candidate_observations_are_project_scoped_persistent_and_unconfirmed(tmp_path):
+    database_path = tmp_path / "candidates.sqlite3"
+    source = tmp_path / "foundation.png"
+    source.write_bytes(b"plan image")
+    store = ProjectStore(database_path=database_path)
+    project_id = store.create_project("Candidate project")
+    other_project_id = store.create_project("Other project")
+    plan = store.import_plan_file(project_id, source)
+    candidate = {
+        "source_plan_id": plan["id"],
+        "source_page": "foundation.png — page 1",
+        "name": "Footing width",
+        "value": "24",
+        "unit": "in",
+        "evidence": "Visible section callout.",
+        "uncertainty_status": "uncertain",
+        "validation_error": "",
+        "status": "confirmed",
+    }
+
+    store.add_candidate_observations(project_id, [candidate])
+
+    saved = store.list_candidate_observations(project_id)
+    assert len(saved) == 1
+    assert saved[0]["source_page"] == candidate["source_page"]
+    assert saved[0]["uncertainty_status"] == "uncertain"
+    assert saved[0]["status"] == "unconfirmed"
+    assert store.list_candidate_observations(other_project_id) == []
+
+    store.close()
+    reopened = ProjectStore(database_path=database_path)
+    assert reopened.list_candidate_observations(project_id)[0]["name"] == "Footing width"
+    reopened.delete_project(project_id)
+    assert reopened.list_candidate_observations(project_id) == []
+    reopened.close()
+
+
+def test_candidate_cannot_reference_plan_from_another_project(tmp_path):
+    source = tmp_path / "plan.png"
+    source.write_bytes(b"plan image")
+    store = ProjectStore(database_path=tmp_path / "candidate-scope.sqlite3")
+    first_project = store.create_project("First project")
+    second_project = store.create_project("Second project")
+    first_plan = store.import_plan_file(first_project, source)
+    candidate = {
+        "source_plan_id": first_plan["id"],
+        "source_page": "plan.png — page 1",
+        "name": "Wall length",
+        "value": "30",
+        "unit": "ft",
+        "evidence": "Plan callout.",
+        "uncertainty_status": "not_uncertain",
+    }
+
+    with pytest.raises(ValueError, match="outside the active project"):
+        store.add_candidate_observations(second_project, [candidate])
+    assert store.list_candidate_observations(first_project) == []
     store.close()

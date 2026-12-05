@@ -3,21 +3,69 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSettings
+from threading import Event
+
+from PySide6.QtCore import Qt, QSettings, QThread, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication, QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QMainWindow, QProgressBar,
+    QCheckBox, QLineEdit, QMainWindow, QProgressBar,
     QPushButton, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
     QWidget, QFileDialog, QMessageBox, QFormLayout,
 )
 
+from estimating_tool.plan_analysis import (
+    DEFAULT_MODEL,
+    CredentialStoreError,
+    PlanAnalysisError,
+    delete_api_key,
+    load_api_key,
+    prepare_plan_page,
+    request_claude_candidates,
+    save_api_key,
+)
 from estimating_tool.plan_metadata import format_file_size, get_plan_page_count
 from estimating_tool.project_store import ProjectStore
 
 
 PRIMARY = "#2768A8"
 PRIMARY_HOVER = "#4A90D9"
+
+
+class AnalysisWorker(QThread):
+    completed = Signal(int, object)
+    failed = Signal(str)
+    cancelled = Signal()
+
+    def __init__(self, project_id, pages, api_key, model):
+        super().__init__()
+        self.project_id = project_id
+        self.pages = pages
+        self.api_key = api_key
+        self.model = model
+        self.cancel_requested = Event()
+
+    def cancel(self):
+        self.cancel_requested.set()
+
+    def run(self):
+        if self.cancel_requested.is_set():
+            self.cancelled.emit()
+            return
+        try:
+            candidates = request_claude_candidates(
+                self.pages, self.api_key, self.model
+            )
+        except PlanAnalysisError as error:
+            if self.cancel_requested.is_set():
+                self.cancelled.emit()
+            else:
+                self.failed.emit(str(error))
+            return
+        if self.cancel_requested.is_set():
+            self.cancelled.emit()
+            return
+        self.completed.emit(self.project_id, candidates)
 
 
 class EstimatingApp(QMainWindow):
@@ -32,6 +80,7 @@ class EstimatingApp(QMainWindow):
         self.saved_estimate = False
         self.measurements_changed = False
         self.plan_files = []
+        self.analysis_worker = None
 
         root = QWidget()
         root_layout = QHBoxLayout(root)
@@ -172,12 +221,16 @@ class EstimatingApp(QMainWindow):
         self.process_button.setObjectName("processPlansButton")
         self.analyze_button = QPushButton("Analyze Selected Pages")
         self.analyze_button.setObjectName("analyzePagesButton")
+        self.api_settings_button = QPushButton("Claude API Settings")
+        self.api_settings_button.setObjectName("claudeApiSettingsButton")
         self.choose_files_button.clicked.connect(self.choose_plan_files)
         self.process_button.clicked.connect(self.prepare_plans)
         self.analyze_button.clicked.connect(self.analyze_pages)
+        self.api_settings_button.clicked.connect(self.configure_api_settings)
         row.addWidget(self.choose_files_button)
         row.addWidget(self.process_button)
         row.addWidget(self.analyze_button)
+        row.addWidget(self.api_settings_button)
         row.addStretch()
         layout.addLayout(row)
 
@@ -329,6 +382,7 @@ class EstimatingApp(QMainWindow):
         self.saved_estimate = False
         self.calculate_button.setText("Recalculate" if self.saved_estimate else "Calculate")
         self.load_project_files()
+        self.load_candidate_observations()
         self.navigate("Upload")
 
     def delete_project(self):
@@ -475,33 +529,300 @@ class EstimatingApp(QMainWindow):
         QMessageBox.information(self, "Preparation complete",
                                 "Plan pages are prepared locally. Original source files remain available.")
 
-    def analyze_pages(self):
-        selected = []
-        for index in range(self.plan_list.rowCount()):
-            item = self.plan_list.item(index, 0)
-            if item.checkState() == Qt.Checked:
-                selected.append((item.data(Qt.UserRole + 2), index + 1))
-        if not selected:
-            QMessageBox.information(self, "No pages selected", "Select at least one plan page.")
+    def configure_api_settings(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Claude API settings")
+        layout = QFormLayout(dialog)
+        provider = QLabel("Anthropic Claude")
+        model = QLineEdit(str(self.settings.value("claude_model", DEFAULT_MODEL)))
+        key = QLineEdit()
+        key.setEchoMode(QLineEdit.EchoMode.Password)
+        key.setPlaceholderText("Leave blank to keep the saved key.")
+        remove_key = QCheckBox("Remove saved API key")
+        layout.addRow("Provider:", provider)
+        layout.addRow("Model name:", model)
+        layout.addRow("API key:", key)
+        layout.addRow("", remove_key)
+        buttons = QHBoxLayout()
+        save = QPushButton("Save settings")
+        cancel = QPushButton("Cancel")
+        buttons.addWidget(save)
+        buttons.addWidget(cancel)
+        layout.addRow(buttons)
+        save.clicked.connect(dialog.accept)
+        cancel.clicked.connect(dialog.reject)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        lines = "\n".join(f"{name}: page {page}" for name, page in selected)
-        answer = QMessageBox.question(
-            self, "Send plan pages to Anthropic Claude?",
-            "Only the following prepared pages will be sent:\n\n" + lines,
+        model_name = model.text().strip()
+        if not model_name:
+            QMessageBox.warning(self, "Invalid model", "Enter an Anthropic Claude model name.")
+            return
+        try:
+            if remove_key.isChecked():
+                delete_api_key()
+            elif key.text():
+                save_api_key(key.text())
+        except CredentialStoreError as error:
+            QMessageBox.critical(self, "Unable to save API settings", str(error))
+            return
+        self.settings.setValue("claude_model", model_name)
+        QMessageBox.information(
+            self, "API settings saved", "Claude model settings were saved locally."
         )
-        if answer != QMessageBox.Yes:
+
+    def _select_pages_for_analysis(self, plans):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Select plan pages")
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel("Choose the exact plan pages to prepare for analysis."))
+        table = QTableWidget(0, 2)
+        table.setHorizontalHeaderLabels(["Plan filename", "Page"])
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        for plan in plans:
+            try:
+                page_count = get_plan_page_count(plan["stored_path"])
+            except (OSError, ValueError) as error:
+                raise PlanAnalysisError(
+                    f"Unable to read {plan['original_name']}: {error}"
+                ) from error
+            for page_number in range(1, page_count + 1):
+                row = table.rowCount()
+                table.insertRow(row)
+                filename = QTableWidgetItem(plan["original_name"])
+                filename.setFlags(
+                    filename.flags()
+                    | Qt.ItemFlag.ItemIsUserCheckable
+                    | Qt.ItemFlag.ItemIsEnabled
+                )
+                filename.setCheckState(Qt.CheckState.Checked)
+                filename.setData(Qt.ItemDataRole.UserRole, {
+                    "plan_id": plan["id"],
+                    "stored_path": plan["stored_path"],
+                    "original_name": plan["original_name"],
+                    "page_number": page_number,
+                })
+                table.setItem(row, 0, filename)
+                table.setItem(row, 1, QTableWidgetItem(str(page_number)))
+        layout.addWidget(table)
+        buttons = QHBoxLayout()
+        continue_button = QPushButton("Continue")
+        cancel_button = QPushButton("Cancel")
+        buttons.addWidget(continue_button)
+        buttons.addWidget(cancel_button)
+        layout.addLayout(buttons)
+        continue_button.clicked.connect(dialog.accept)
+        cancel_button.clicked.connect(dialog.reject)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return []
+        return [
+            table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+            for row in range(table.rowCount())
+            if table.item(row, 0).checkState() == Qt.CheckState.Checked
+        ]
+
+    def analyze_pages(self):
+        if self.analysis_worker is not None and self.analysis_worker.isRunning():
+            return
+        if self.current_project_id is None:
+            QMessageBox.information(
+                self, "No project open", "Open a project before analyzing plan pages."
+            )
+            return
+        selected_ids = {
+            self.plan_list.item(row, 0).data(Qt.ItemDataRole.UserRole)
+            for row in range(self.plan_list.rowCount())
+            if self.plan_list.item(row, 0).checkState() == Qt.CheckState.Checked
+        }
+        plans = [
+            plan for plan in self.store.list_plan_files(self.current_project_id)
+            if plan["id"] in selected_ids
+        ]
+        if not plans:
+            QMessageBox.information(
+                self, "No plans selected", "Select at least one uploaded plan first."
+            )
+            return
+        try:
+            selected_pages = self._select_pages_for_analysis(plans)
+        except PlanAnalysisError as error:
+            self.process_status.setText("Plan preparation failed.")
+            QMessageBox.critical(self, "Unable to prepare plan pages", str(error))
+            return
+        if not selected_pages:
             self.process_status.setText("Cancelled: no plan data was sent.")
             return
-        self.process_status.setText("Waiting for Anthropic Claude...")
-        self.progress.setValue(50)
-        QMessageBox.information(
-            self, "API setup required",
-            "No API request was sent. Configure a valid Anthropic API key and model in local settings.",
+
+        self.process_status.setText("Preparing selected plan pages locally...")
+        self.progress.setValue(25)
+        try:
+            prepared_pages = [
+                prepare_plan_page(
+                    page["stored_path"],
+                    page["plan_id"],
+                    page["original_name"],
+                    page["page_number"],
+                )
+                for page in selected_pages
+            ]
+        except (OSError, PlanAnalysisError) as error:
+            self.progress.setValue(0)
+            self.process_status.setText("Plan preparation failed.")
+            QMessageBox.critical(self, "Unable to prepare plan pages", str(error))
+            return
+
+        model = str(self.settings.value("claude_model", DEFAULT_MODEL)).strip()
+        page_list = "\n".join(page.source_reference for page in prepared_pages)
+        answer = QMessageBox.question(
+            self,
+            "Send plan pages to Anthropic Claude?",
+            "Only these prepared pages will be sent to Anthropic Claude "
+            f"using model {model}:\n\n{page_list}\n\n"
+            "No other project files or pages will be sent.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
+        if answer != QMessageBox.StandardButton.Yes:
+            self.progress.setValue(0)
+            self.process_status.setText("Cancelled: no plan data was sent.")
+            return
+
+        try:
+            api_key = load_api_key()
+        except CredentialStoreError as error:
+            self.progress.setValue(0)
+            self.process_status.setText(
+                "API setup required; manual entry remains available."
+            )
+            QMessageBox.critical(self, "API setup unavailable", str(error))
+            return
+        if not api_key:
+            answer = QMessageBox.question(
+                self,
+                "API key required",
+                "No Anthropic API key is configured. Open Claude API settings now?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                self.progress.setValue(0)
+                self.process_status.setText(
+                    "API key not configured; manual entry remains available."
+                )
+                return
+            self.configure_api_settings()
+            try:
+                api_key = load_api_key()
+            except CredentialStoreError as error:
+                self.progress.setValue(0)
+                self.process_status.setText(
+                    "API setup failed; manual entry remains available."
+                )
+                QMessageBox.critical(self, "API setup unavailable", str(error))
+                return
+            if not api_key:
+                self.progress.setValue(0)
+                self.process_status.setText(
+                    "API key not configured; manual entry remains available."
+                )
+                return
+            model = str(self.settings.value("claude_model", DEFAULT_MODEL)).strip()
+
+        self.analysis_worker = AnalysisWorker(
+            self.current_project_id, prepared_pages, api_key, model
+        )
+        self.analysis_worker.completed.connect(self._analysis_completed)
+        self.analysis_worker.failed.connect(self._analysis_failed)
+        self.analysis_worker.cancelled.connect(self._analysis_cancelled)
+        self.analysis_worker.finished.connect(self.analysis_worker.deleteLater)
+        self.analyze_button.setEnabled(False)
+        self.cancel_button.setEnabled(True)
+        self.process_status.setText("Sending approved pages to Anthropic Claude...")
+        self.progress.setRange(0, 0)
+        self.analysis_worker.start()
+
+    def _analysis_completed(self, project_id, candidates):
+        self.analysis_worker = None
+        self.progress.setRange(0, 100)
+        self.progress.setValue(100)
+        self.analyze_button.setEnabled(True)
+        self.cancel_button.setEnabled(True)
+        try:
+            self.store.add_candidate_observations(project_id, candidates)
+        except (sqlite3.Error, ValueError) as error:
+            self.progress.setValue(0)
+            self.process_status.setText("Unable to save candidate observations.")
+            QMessageBox.critical(self, "Unable to save analysis", str(error))
+            return
+        if self.current_project_id == project_id:
+            self.load_candidate_observations()
+        if candidates:
+            self.process_status.setText(
+                f"Analysis complete: {len(candidates)} unconfirmed candidate "
+                "observations were saved to the originating project."
+            )
+        else:
+            self.process_status.setText(
+                "No visible measurements were found; manual entry remains available."
+            )
+
+    def _analysis_failed(self, message):
+        self.analysis_worker = None
+        self.progress.setRange(0, 100)
         self.progress.setValue(0)
-        self.process_status.setText("Review needed: manual entry remains available.")
+        self.analyze_button.setEnabled(True)
+        self.cancel_button.setEnabled(True)
+        self.process_status.setText(
+            "Claude analysis failed; manual entry remains available."
+        )
+        QMessageBox.critical(self, "Claude analysis failed", message)
+
+    def _analysis_cancelled(self):
+        self.analysis_worker = None
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.analyze_button.setEnabled(True)
+        self.cancel_button.setEnabled(True)
+        self.process_status.setText(
+            "Operation cancelled; no candidate results were saved."
+        )
+
+    def load_candidate_observations(self):
+        self.review_table.setRowCount(0)
+        if self.current_project_id is None:
+            return
+        for candidate in self.store.list_candidate_observations(self.current_project_id):
+            row = self.review_table.rowCount()
+            self.review_table.insertRow(row)
+            status = "Unconfirmed"
+            if candidate["uncertainty_status"] == "uncertain":
+                status += "; uncertain"
+            if candidate["validation_error"]:
+                status += "; unit needs review"
+            values = (
+                candidate["name"],
+                candidate["value"],
+                candidate["unit"],
+                candidate["source_page"],
+                candidate["evidence"],
+                status,
+                "Review before confirmation",
+            )
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                self.review_table.setItem(row, column, item)
+        self.resize_review_table()
 
     def cancel_operation(self):
+        if self.analysis_worker is not None and self.analysis_worker.isRunning():
+            self.analysis_worker.cancel()
+            self.cancel_button.setEnabled(False)
+            self.process_status.setText(
+                "Cancellation requested; waiting for the active Claude request to finish."
+            )
+            return
         self.progress.setValue(0)
         self.process_status.setText("Operation cancelled.")
 

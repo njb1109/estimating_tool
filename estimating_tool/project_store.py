@@ -46,6 +46,17 @@ class ProjectStore:
             "source_page TEXT, evidence TEXT, status TEXT)"
         )
         self.connection.execute(
+            "CREATE TABLE IF NOT EXISTS candidate_observations ("
+            "id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, "
+            "source_plan_id INTEGER NOT NULL, source_page TEXT NOT NULL, "
+            "name TEXT NOT NULL, value TEXT NOT NULL, unit TEXT NOT NULL, "
+            "evidence TEXT NOT NULL, uncertainty_status TEXT NOT NULL, "
+            "validation_error TEXT NOT NULL DEFAULT '', "
+            "status TEXT NOT NULL DEFAULT 'unconfirmed', "
+            "created_at TEXT NOT NULL DEFAULT "
+            "(strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')))"
+        )
+        self.connection.execute(
             "CREATE TABLE IF NOT EXISTS project_plans ("
             "id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, original_name TEXT NOT NULL, "
             "stored_path TEXT NOT NULL, file_type TEXT NOT NULL, "
@@ -211,10 +222,72 @@ class ProjectStore:
             self.connection.rollback()
             raise
 
+    def add_candidate_observations(self, project_id, observations):
+        project_exists = self.connection.execute(
+            "SELECT 1 FROM projects WHERE id=?", (project_id,)
+        ).fetchone()
+        if project_exists is None:
+            raise ValueError(f"Project does not exist: {project_id}")
+        for observation in observations:
+            plan_exists = self.connection.execute(
+                "SELECT 1 FROM project_plans WHERE id=? AND project_id=?",
+                (observation["source_plan_id"], project_id),
+            ).fetchone()
+            if plan_exists is None:
+                raise ValueError(
+                    "A candidate observation references a plan outside the active project."
+                )
+        try:
+            self.connection.executemany(
+                "INSERT INTO candidate_observations "
+                "(project_id, source_plan_id, source_page, name, value, unit, evidence, "
+                "uncertainty_status, validation_error, status) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'unconfirmed')",
+                [
+                    (
+                        project_id,
+                        item["source_plan_id"],
+                        item["source_page"],
+                        item["name"],
+                        item["value"],
+                        item["unit"],
+                        item["evidence"],
+                        item["uncertainty_status"],
+                        item.get("validation_error", ""),
+                    )
+                    for item in observations
+                ],
+            )
+            self.connection.execute(
+                "UPDATE projects SET updated_at=strftime('%Y-%m-%d %H:%M:%S', "
+                "'now', 'localtime') WHERE id=?",
+                (project_id,),
+            )
+            self.connection.commit()
+        except sqlite3.Error:
+            self.connection.rollback()
+            raise
+
+    def list_candidate_observations(self, project_id):
+        rows = self.connection.execute(
+            "SELECT id, source_plan_id, source_page, name, value, unit, evidence, "
+            "uncertainty_status, validation_error, status, created_at "
+            "FROM candidate_observations WHERE project_id=? ORDER BY id",
+            (project_id,),
+        )
+        columns = (
+            "id", "source_plan_id", "source_page", "name", "value", "unit",
+            "evidence", "uncertainty_status", "validation_error", "status", "created_at",
+        )
+        return [dict(zip(columns, row)) for row in rows]
+
     def delete_project(self, project_id):
         project_directory = self.projects_directory / str(project_id)
         if project_directory.exists():
             shutil.rmtree(project_directory)
+        self.connection.execute(
+            "DELETE FROM candidate_observations WHERE project_id=?", (project_id,)
+        )
         self.connection.execute("DELETE FROM project_plans WHERE project_id=?", (project_id,))
         self.connection.execute("DELETE FROM measurements WHERE project_id=?", (project_id,))
         self.connection.execute("DELETE FROM projects WHERE id=?", (project_id,))

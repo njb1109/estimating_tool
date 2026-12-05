@@ -5,8 +5,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QImage, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
+from estimating_tool import interactive_app
 from estimating_tool.interactive_app import EstimatingApp
 from estimating_tool.plan_metadata import format_file_size
 from estimating_tool.project_store import ProjectStore
@@ -143,3 +144,135 @@ def test_upload_list_is_scoped_to_active_project_and_restored(tmp_path):
     assert reopened_window.plan_list.item(0, 5).text() == "Verify the wall dimensions."
     reopened_window.close()
     reopened_store.close()
+
+
+def test_declining_page_consent_never_starts_an_api_request(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    source = tmp_path / "approved-only-if-consented.png"
+    _write_png(source)
+    store = ProjectStore(database_path=tmp_path / "consent.sqlite3")
+    project_id = store.create_project("Consent project")
+    store.import_plan_file(project_id, source)
+    window = EstimatingApp(project_store=store)
+    window.open_project(project_id)
+    window.plan_list.item(0, 0).setCheckState(Qt.CheckState.Checked)
+    requests = []
+
+    monkeypatch.setattr(
+        QDialog,
+        "exec",
+        lambda _dialog: QDialog.DialogCode.Accepted,
+    )
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *_args, **_kwargs: QMessageBox.StandardButton.No,
+    )
+    monkeypatch.setattr(
+        interactive_app,
+        "request_claude_candidates",
+        lambda *_args, **_kwargs: requests.append(True),
+    )
+
+    window.analyze_pages()
+
+    assert requests == []
+    assert window.analysis_worker is None
+    assert "no plan data was sent" in window.process_status.text()
+    window.close()
+    store.close()
+
+
+def test_approved_pages_are_sent_and_saved_only_as_unconfirmed_candidates(
+    tmp_path, monkeypatch,
+):
+    app = QApplication.instance() or QApplication([])
+    source = tmp_path / "approved-plan.png"
+    _write_png(source)
+    store = ProjectStore(database_path=tmp_path / "approved-analysis.sqlite3")
+    project_id = store.create_project("Approved analysis")
+    plan = store.import_plan_file(project_id, source)
+    window = EstimatingApp(project_store=store)
+    window.open_project(project_id)
+    window.plan_list.item(0, 0).setCheckState(Qt.CheckState.Checked)
+    consent_prompts = []
+    sent_pages = []
+    request_settings = []
+    source_reference = f"{source.name}, page 1 (upload {plan['id']})"
+
+    monkeypatch.setattr(
+        QDialog,
+        "exec",
+        lambda _dialog: QDialog.DialogCode.Accepted,
+    )
+    monkeypatch.setattr(interactive_app, "load_api_key", lambda: "test-key")
+
+    def approve_pages(_parent, _title, text, *_args, **_kwargs):
+        consent_prompts.append(text)
+        return QMessageBox.StandardButton.Yes
+
+    def analyze(pages, api_key, model):
+        sent_pages.extend(pages)
+        request_settings.append((api_key, model))
+        return [{
+            "source_plan_id": plan["id"],
+            "source_page": source_reference,
+            "name": "Wall length",
+            "value": "30",
+            "unit": "ft",
+            "evidence": "Visible dimension callout.",
+            "uncertainty_status": "uncertain",
+            "validation_error": "",
+            "status": "confirmed",
+        }]
+
+    monkeypatch.setattr(QMessageBox, "question", approve_pages)
+    monkeypatch.setattr(interactive_app, "request_claude_candidates", analyze)
+
+    window.analyze_pages()
+    worker = window.analysis_worker
+    assert worker is not None
+    assert worker.wait(5000)
+    app.processEvents()
+
+    assert len(sent_pages) == 1
+    assert sent_pages[0].source_reference == source_reference
+    assert request_settings[0][0] == "test-key"
+    assert request_settings[0][1]
+    assert source_reference in consent_prompts[0]
+    saved = store.list_candidate_observations(project_id)
+    assert len(saved) == 1
+    assert saved[0]["status"] == "unconfirmed"
+    assert window.review_table.item(0, 5).text() == "Unconfirmed; uncertain"
+    window.close()
+    store.close()
+
+
+def test_unconfirmed_candidates_are_shown_in_review_after_project_open(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    source = tmp_path / "candidate-plan.png"
+    _write_png(source)
+    store = ProjectStore(database_path=tmp_path / "candidate-review.sqlite3")
+    project_id = store.create_project("Review project")
+    plan = store.import_plan_file(project_id, source)
+    store.add_candidate_observations(project_id, [{
+        "source_plan_id": plan["id"],
+        "source_page": "candidate-plan.png — page 1",
+        "name": "Wall length",
+        "value": "30",
+        "unit": "ft",
+        "evidence": "Dimension line printed beside wall.",
+        "uncertainty_status": "uncertain",
+        "validation_error": "",
+    }])
+
+    window = EstimatingApp(project_store=store)
+    window.open_project(project_id)
+
+    assert window.review_table.rowCount() == 1
+    assert window.review_table.item(0, 1).text() == "30"
+    assert window.review_table.item(0, 2).text() == "ft"
+    assert window.review_table.item(0, 5).text() == "Unconfirmed; uncertain"
+    assert window.review_table.item(0, 6).text() == "Review before confirmation"
+    window.close()
+    store.close()

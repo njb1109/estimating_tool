@@ -386,3 +386,10 @@
 
 **Summary of response:** Implemented the optional Anthropic Claude plan-measurement extraction flow with local page preparation, per-page consent, encrypted operating-system API-key storage, configurable model settings, and project-persisted unconfirmed candidates. Added focused safety, API parsing, persistence, and UI tests; all 25 tests pass.
 **Files changed:** estimating_tool/plan_analysis.py, estimating_tool/interactive_app.py, estimating_tool/project_store.py, requirements.txt, tests/test_plan_analysis.py, tests/test_app_interactions.py, tests/test_project_store.py, prompt-logs/rykalama.md
+
+## 2026-12-04 21:37 (local time)
+**Prompt:**
+> What is an API key?
+
+**Summary of response:** Explained that an API key is a secret credential an app uses to access an online service, like a password for the app. Advised keeping it private and noted this app stores it in Windows Credential Manager.
+**Files changed:** prompt-logs/rykalama.md

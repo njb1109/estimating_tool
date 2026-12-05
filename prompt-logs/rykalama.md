@@ -463,3 +463,17 @@
 
 **Summary of response:** Explained that the dialog intends to say the estimate remains on the user's computer, but found that the current finalization handler only displays the dialog and does not persist a finalized status.
 **Files changed:** prompt-logs/rykalama.md
+
+## 2026-12-05 12:33 (local time)
+**Prompt:**
+> Can we change the code so that it gives me an estimate when I click on that button?
+
+**Summary of response:** Traced the estimate and finalization flows to verify what each button currently does. Confirmed the estimate view is populated with a hard-coded concrete slab example rather than a calculation based on selected work.
+**Files changed:** prompt-logs/rykalama.md
+
+## 2026-12-05 12:33 (local time)
+**Prompt:**
+> It also doesn't let me choose what type of thing I want estimated. It just gave me the concrete by default
+
+**Summary of response:** Identified that the Calculate action always displays the same hard-coded concrete slab example. Requested clarification on whether a calculation should support one or multiple selected estimate categories and whether selection should be on Calculate or Finalize.
+**Files changed:** prompt-logs/rykalama.md

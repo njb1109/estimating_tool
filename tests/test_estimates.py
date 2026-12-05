@@ -7,6 +7,7 @@ from estimating_tool.estimates import (
     calculate_roof_sheathing,
     calculate_selected_estimate,
     calculate_selected_estimates,
+    missing_estimate_dimensions,
     normalize_dimension_value,
     suggest_dimension_key,
 )
@@ -111,11 +112,37 @@ def test_measurement_units_convert_to_the_calculation_unit():
     )
 
 
-def test_dimension_name_recognition_maps_exterior_wall_length_to_width():
+def test_dimension_name_recognition_maps_exterior_wall_length_to_footprint_length():
     assert suggest_dimension_key("Overall exterior width") == "footprint_width_ft"
-    assert suggest_dimension_key("Wall length") == "footprint_width_ft"
+    assert suggest_dimension_key("Wall length") == "footprint_length_ft"
+    assert (
+        suggest_dimension_key("Exterior wall dimensions")
+        == "footprint_length_ft"
+    )
     assert suggest_dimension_key("Studs at 16 inches on center") == "stud_spacing_in"
     assert suggest_dimension_key("Wall height") == "wall_height_ft"
+
+
+def test_wall_framing_uses_footprint_length_and_accepts_legacy_width():
+    framing = calculate_selected_estimate(
+        "Wall framing",
+        {
+            "footprint_length_ft": 20,
+            "footprint_width_ft": 30,
+            "stud_spacing_in": 16,
+        },
+    )
+    legacy_framing = calculate_selected_estimate(
+        "Wall framing",
+        {"footprint_width_ft": 30, "stud_spacing_in": 16},
+    )
+
+    assert framing[0]["base_quantity"] == "16"
+    assert legacy_framing[0]["base_quantity"] == "24"
+    assert missing_estimate_dimensions(
+        "Wall framing",
+        {"footprint_width_ft": 30, "stud_spacing_in": 16},
+    ) == []
 
 
 def test_multiple_estimate_types_reuse_confirmed_dimensions_and_sources():
@@ -146,3 +173,5 @@ def test_multiple_estimate_types_reuse_confirmed_dimensions_and_sources():
     assert items[1]["source_page"] == (
         "plan.pdf — page 1; plan.pdf — page 3"
     )
+    assert items[1]["base_quantity"] == "16"
+    assert items[1]["final_quantity"] == "17"

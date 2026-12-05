@@ -114,13 +114,25 @@ def test_candidate_measurement_requires_explicit_source_verification():
         },
         requires_verification=True,
     )
-    assert dialog.dimension_combo.currentData() == "footprint_width_ft"
+    assert dialog.dimension_combo.currentData() == "footprint_length_ft"
 
     with pytest.raises(ValueError, match="confirm the candidate"):
         dialog.measurement()
 
     dialog.verification.setChecked(True)
     assert dialog.measurement()["value"] == 30
+    dialog.close()
+
+
+def test_wall_framing_dialog_reuses_confirmed_footprint_length():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.EstimateInputDialog(
+        {"footprint_length_ft": 30, "stud_spacing_in": 16}
+    )
+
+    assert "Wall framing — ready" in dialog.checkboxes["Wall framing"].text()
+    dialog.checkboxes["Wall framing"].setChecked(True)
+    assert dialog.missing_fields == {}
     dialog.close()
 
 
@@ -420,8 +432,8 @@ def test_calculate_generates_selected_estimate_and_finalize_persists_it(
     assert window.estimate_table.item(0, 6).text() == "plan.pdf — page 1"
     assert window.estimate_table.item(1, 0).text() == "Wood framing"
     assert window.estimate_table.item(1, 1).text() == "Studs"
-    assert window.estimate_table.item(1, 2).text() == "24"
-    assert window.estimate_table.item(1, 4).text() == "26"
+    assert window.estimate_table.item(1, 2).text() == "16"
+    assert window.estimate_table.item(1, 4).text() == "17"
     assert window.estimate_table.item(0, 8).text() == "Draft"
     assert store.get_estimate(project_id)["status"] == "draft"
 

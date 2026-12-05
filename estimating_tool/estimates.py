@@ -11,7 +11,7 @@ ESTIMATE_TYPES = (
 
 DIMENSION_DEFINITIONS = {
     "footprint_length_ft": ("Footprint length", "ft"),
-    "footprint_width_ft": ("Footprint width / exterior wall run", "ft"),
+    "footprint_width_ft": ("Footprint width", "ft"),
     "slab_thickness_in": ("Slab thickness", "in"),
     "wall_length_ft": ("Wall length (legacy)", "ft"),
     "stud_spacing_in": ("Stud spacing", "in"),
@@ -25,7 +25,7 @@ ESTIMATE_REQUIREMENTS = {
     "Concrete slab": (
         "footprint_length_ft", "footprint_width_ft", "slab_thickness_in",
     ),
-    "Wall framing": ("footprint_width_ft", "stud_spacing_in"),
+    "Wall framing": ("footprint_length_ft", "stud_spacing_in"),
     "Wall sheathing": (
         "footprint_length_ft", "footprint_width_ft", "wall_height_ft",
         "sheet_area_ft2",
@@ -54,8 +54,15 @@ def suggest_dimension_key(name):
         return "pitch_rise_in"
     if "wall height" in normalized or "exterior height" in normalized:
         return "wall_height_ft"
-    if "wall" in words and ("length" in words or "run" in words):
-        return "footprint_width_ft"
+    if "wall" in words and (
+        "length" in words
+        or "run" in words
+        or (
+            words.intersection({"outside", "exterior"})
+            and words.intersection({"dimension", "dimensions"})
+        )
+    ):
+        return "footprint_length_ft"
     if (
         "width" in words
         and words.intersection({"outside", "exterior", "overall", "house", "building", "footprint"})
@@ -71,15 +78,26 @@ def suggest_dimension_key(name):
 
 def canonicalize_dimensions(measurements):
     dimensions = dict(measurements)
-    if "footprint_width_ft" not in dimensions and "wall_length_ft" in dimensions:
-        dimensions["footprint_width_ft"] = dimensions["wall_length_ft"]
+    if "footprint_length_ft" not in dimensions and "wall_length_ft" in dimensions:
+        dimensions["footprint_length_ft"] = dimensions["wall_length_ft"]
+    return dimensions
+
+
+def _dimensions_for_estimate(estimate_type, measurements):
+    dimensions = canonicalize_dimensions(measurements)
+    if (
+        estimate_type == "Wall framing"
+        and "footprint_length_ft" not in dimensions
+        and "footprint_width_ft" in dimensions
+    ):
+        dimensions["footprint_length_ft"] = dimensions["footprint_width_ft"]
     return dimensions
 
 
 def _canonical_sources(sources):
     references = dict(sources)
-    if "footprint_width_ft" not in references and "wall_length_ft" in references:
-        references["footprint_width_ft"] = references["wall_length_ft"]
+    if "footprint_length_ft" not in references and "wall_length_ft" in references:
+        references["footprint_length_ft"] = references["wall_length_ft"]
     return references
 
 
@@ -102,7 +120,7 @@ def _positive_measurement(measurements, key, label, allow_zero=False):
 def missing_estimate_dimensions(estimate_type, measurements):
     if estimate_type not in ESTIMATE_REQUIREMENTS:
         raise ValueError(f"Unsupported estimate type: {estimate_type}")
-    measurements = canonicalize_dimensions(measurements)
+    measurements = _dimensions_for_estimate(estimate_type, measurements)
     return [
         DIMENSION_DEFINITIONS[key][0]
         for key in ESTIMATE_REQUIREMENTS[estimate_type]
@@ -146,6 +164,13 @@ def normalize_dimension_value(value, unit, dimension_key):
 
 
 def _estimate_source(estimate_type, sources):
+    sources = dict(sources)
+    if (
+        estimate_type == "Wall framing"
+        and "footprint_length_ft" not in sources
+        and "footprint_width_ft" in sources
+    ):
+        sources["footprint_length_ft"] = sources["footprint_width_ft"]
     references = dict.fromkeys(
         sources.get(key, "Confirmed measurement")
         for key in ESTIMATE_REQUIREMENTS[estimate_type]
@@ -241,7 +266,7 @@ def calculate_roof_sheathing(length_ft, width_ft, overhang_ft,
 def calculate_selected_estimate(estimate_type, measurements, sources=None):
     if estimate_type not in ESTIMATE_REQUIREMENTS:
         raise ValueError(f"Unsupported estimate type: {estimate_type}")
-    measurements = canonicalize_dimensions(measurements)
+    measurements = _dimensions_for_estimate(estimate_type, measurements)
     sources = _canonical_sources(sources or {})
     source_page = _estimate_source(estimate_type, sources)
     if estimate_type == "Concrete slab":
@@ -270,8 +295,7 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
 
     if estimate_type == "Wall framing":
         length = _positive_measurement(
-            measurements, "footprint_width_ft",
-            "footprint width / exterior wall run",
+            measurements, "footprint_length_ft", "footprint length"
         )
         spacing = _positive_measurement(
             measurements, "stud_spacing_in", "stud spacing"

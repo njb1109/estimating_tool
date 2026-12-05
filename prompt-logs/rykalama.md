@@ -505,3 +505,10 @@
 
 **Summary of response:** Improved dimension-role suggestions so wall length and exterior-house width feed the exterior wall run. Calculate now prompts for missing selected-category dimensions and saves estimator-provided values; updated tests and the specification, then verified all 38 tests pass.
 **Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, estimating_tool/plan_analysis.py, spec.md, tests/test_app_interactions.py, tests/test_estimates.py, prompt-logs/rykalama.md
+
+## 2026-12-05 13:17 (local time)
+**Prompt:**
+> It's saying now, for example with the wall framing that the footprint width is missing. However it's there. Is it possible to rename that to footprint length. That's more accurate. Have it so that it recognizes the outside wall dimenions as footprint length. Also what is exterior wall run?
+
+**Summary of response:** Changed wall framing to require and use footprint length, and updated dimension recognition and Copilot extraction so exterior wall length/dimensions map to it. Kept existing footprint-width measurements as a legacy fallback for wall framing, updated the spec and tests, and explained that an exterior wall run is the horizontal length of the wall being framed.
+**Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, estimating_tool/plan_analysis.py, spec.md, tests/test_app_interactions.py, tests/test_estimates.py, prompt-logs/rykalama.md

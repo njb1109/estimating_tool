@@ -243,6 +243,12 @@ class EstimateInputDialog(QDialog):
         for estimate_type in selected_types:
             for key in ESTIMATE_REQUIREMENTS[estimate_type]:
                 if (
+                    estimate_type == "Wall framing"
+                    and key == "footprint_length_ft"
+                    and "footprint_width_ft" in self.confirmed_measurements
+                ):
+                    continue
+                if (
                     key not in self.confirmed_measurements
                     and key not in missing_keys
                 ):

@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import math
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -223,8 +224,12 @@ def request_copilot_candidates(pages, model=DEFAULT_MODEL, timeout=60):
     try:
         from copilot import CopilotClient
     except ImportError as error:
+        requirements_path = Path(__file__).resolve().parents[1] / "requirements.txt"
         raise PlanAnalysisError(
-            "The GitHub Copilot SDK is unavailable. Install the application requirements."
+            "The GitHub Copilot SDK could not be imported by this Python interpreter "
+            f"({sys.executable}). Install the application requirements for this "
+            f"interpreter with:\n\"{sys.executable}\" -m pip install -r "
+            f"\"{requirements_path}\"\nImport error: {error}"
         ) from error
 
     async def analyze():

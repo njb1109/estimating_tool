@@ -421,3 +421,10 @@
 
 **Summary of response:** Continued implementation and validation autonomously without requesting confirmation. Kept the estimator's explicit page-consent safeguard intact.
 **Files changed:** prompt-logs/rykalama.md
+
+## 2026-12-05 11:19 (local time)
+**Prompt:**
+> When I try to run the estimating program it says the Github copilot sdk is unvailable. What does that mean and can you help me fix it?
+
+**Summary of response:** Verified the Copilot SDK imports in the workspace's Python interpreter and clarified that the error indicates a mismatch or import problem in the interpreter launching the app. Updated the error to report the active interpreter and exact dependency-install command, added a focused test, and documented the recovery behavior.
+**Files changed:** estimating_tool/plan_analysis.py, spec.md, tests/test_plan_analysis.py, prompt-logs/rykalama.md

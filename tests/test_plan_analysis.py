@@ -145,6 +145,21 @@ def test_copilot_request_contains_only_supplied_pages_and_returns_unconfirmed_ca
     assert candidates[1]["uncertainty_status"] == "uncertain"
 
 
+def test_missing_copilot_sdk_reports_active_interpreter_and_install_command(monkeypatch):
+    monkeypatch.setitem(sys.modules, "copilot", None)
+
+    with pytest.raises(PlanAnalysisError) as error:
+        request_copilot_candidates(
+            [PreparedPlanPage(1, "plan.png", 1, "image")],
+            "test-model",
+        )
+
+    message = str(error.value)
+    assert sys.executable in message
+    assert "-m pip install -r" in message
+    assert "requirements.txt" in message
+
+
 @pytest.mark.parametrize("response_text", [
     "not json",
     '{"wrong_shape":[]}',

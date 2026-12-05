@@ -8,8 +8,8 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QImage, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QHeaderView, QLineEdit, QListWidget, QMessageBox,
-    QPushButton, QTableWidget,
+    QApplication, QDialog, QHeaderView, QLabel, QLineEdit, QListWidget, QMessageBox,
+    QPushButton, QScrollArea, QTableWidget,
 )
 
 from estimating_tool import interactive_app
@@ -41,6 +41,21 @@ def _accept_with_all_pages_selected(dialog):
     )
     assert select_all_button is not None
     select_all_button.click()
+    return QDialog.DialogCode.Accepted
+
+
+def _select_all_pages_and_approve(dialog):
+    if dialog.windowTitle() == "Select plan pages":
+        select_all_button = dialog.findChild(
+            QPushButton, "selectAllPagesButton"
+        )
+        assert select_all_button is not None
+        select_all_button.click()
+    else:
+        assert dialog.windowTitle() == "Send plan pages to GitHub Copilot?"
+        assert dialog.findChild(
+            QScrollArea, "copilotConsentPageScrollArea"
+        ) is not None
     return QDialog.DialogCode.Accepted
 
 
@@ -151,6 +166,35 @@ def test_candidate_measurement_requires_explicit_source_verification():
 
     dialog.verification.setChecked(True)
     assert dialog.measurement()["value"] == 30
+    dialog.close()
+
+
+def test_copilot_consent_page_list_can_be_scrolled():
+    app = QApplication.instance() or QApplication([])
+    source_references = [
+        f"Long residential drawing set filename, page {page_number}"
+        for page_number in range(1, 41)
+    ]
+    dialog = interactive_app.CopilotConsentDialog(source_references, "auto")
+    scroll_area = dialog.findChild(
+        QScrollArea, "copilotConsentPageScrollArea"
+    )
+    page_list = dialog.findChild(QLabel, "copilotConsentPageList")
+    assert scroll_area is not None
+    assert page_list is not None
+    assert scroll_area.verticalScrollBarPolicy() == (
+        Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    )
+
+    dialog.show()
+    app.processEvents()
+
+    scroll_bar = scroll_area.verticalScrollBar()
+    assert scroll_bar.maximum() > 0
+    scroll_bar.setValue(scroll_bar.maximum())
+    assert scroll_bar.value() == scroll_bar.maximum()
+    assert source_references[0] in page_list.text()
+    assert source_references[-1] in page_list.text()
     dialog.close()
 
 
@@ -334,12 +378,12 @@ def test_declining_page_consent_never_starts_an_api_request(tmp_path, monkeypatc
     monkeypatch.setattr(
         QDialog,
         "exec",
-        _accept_with_all_pages_selected,
+        _select_all_pages_and_approve,
     )
     monkeypatch.setattr(
-        QMessageBox,
-        "question",
-        lambda *_args, **_kwargs: QMessageBox.StandardButton.No,
+        interactive_app.CopilotConsentDialog,
+        "exec",
+        lambda _dialog: QDialog.DialogCode.Rejected,
     )
     monkeypatch.setattr(
         interactive_app,
@@ -423,15 +467,16 @@ def test_approved_pages_are_sent_and_saved_only_as_unconfirmed_candidates(
     request_settings = []
     source_reference = f"{source.name}, page 1 (upload {plan['id']})"
 
-    monkeypatch.setattr(
-        QDialog,
-        "exec",
-        _accept_with_all_pages_selected,
-    )
-    def approve_pages(_parent, _title, text, *_args, **_kwargs):
-        consent_prompts.append(text)
-        return QMessageBox.StandardButton.Yes
+    def approve_pages(dialog):
+        if dialog.windowTitle() == "Select plan pages":
+            return _accept_with_all_pages_selected(dialog)
+        consent_prompts.append(dialog.page_list.text())
+        assert dialog.findChild(
+            QScrollArea, "copilotConsentPageScrollArea"
+        ) is not None
+        return QDialog.DialogCode.Accepted
 
+    monkeypatch.setattr(QDialog, "exec", approve_pages)
     def analyze(pages, model):
         sent_pages.extend(pages)
         request_settings.append(model)
@@ -447,7 +492,6 @@ def test_approved_pages_are_sent_and_saved_only_as_unconfirmed_candidates(
             "status": "confirmed",
         }]
 
-    monkeypatch.setattr(QMessageBox, "question", approve_pages)
     monkeypatch.setattr(interactive_app, "request_copilot_candidates", analyze)
 
     window.analyze_pages()

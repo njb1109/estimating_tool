@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QHeaderView, QLabel, QCheckBox, QLineEdit, QMainWindow, QProgressBar,
     QListWidget, QListWidgetItem, QPushButton, QStackedWidget, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget, QFileDialog, QMessageBox, QFormLayout,
+    QScrollArea,
 )
 
 from estimating_tool.estimates import (
@@ -45,6 +46,55 @@ def _configured_copilot_model(settings):
         model = DEFAULT_MODEL
         settings.setValue("copilot_model", model)
     return model or DEFAULT_MODEL
+
+
+class CopilotConsentDialog(QDialog):
+    def __init__(self, source_references, model, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Send plan pages to GitHub Copilot?")
+        self.resize(560, 390)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(
+            "Only the prepared pages listed below will be sent to GitHub Copilot "
+            f"using model {model}. No other project files or pages will be sent."
+        ))
+        layout.addWidget(QLabel(
+            "Review the complete list before choosing to send:"
+        ))
+
+        self.page_list = QLabel("\n".join(source_references))
+        self.page_list.setObjectName("copilotConsentPageList")
+        self.page_list.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+        )
+        self.page_list.setWordWrap(True)
+
+        self.page_scroll_area = QScrollArea()
+        self.page_scroll_area.setObjectName("copilotConsentPageScrollArea")
+        self.page_scroll_area.setWidgetResizable(True)
+        self.page_scroll_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.page_scroll_area.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.page_scroll_area.setWidget(self.page_list)
+        self.page_scroll_area.setFixedHeight(220)
+        layout.addWidget(self.page_scroll_area)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Yes
+            | QDialogButtonBox.StandardButton.No
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Yes).setText(
+            "Send selected pages"
+        )
+        buttons.button(QDialogButtonBox.StandardButton.No).setText("Cancel")
+        buttons.button(QDialogButtonBox.StandardButton.No).setDefault(True)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
 
 
 class AnalysisWorker(QThread):
@@ -1019,17 +1069,10 @@ class EstimatingApp(QMainWindow):
             return
 
         model = _configured_copilot_model(self.settings)
-        page_list = "\n".join(page.source_reference for page in prepared_pages)
-        answer = QMessageBox.question(
-            self,
-            "Send plan pages to GitHub Copilot?",
-            "Only these prepared pages will be sent to GitHub Copilot "
-            f"using model {model}:\n\n{page_list}\n\n"
-            "No other project files or pages will be sent.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+        consent_dialog = CopilotConsentDialog(
+            [page.source_reference for page in prepared_pages], model, self
         )
-        if answer != QMessageBox.StandardButton.Yes:
+        if consent_dialog.exec() != QDialog.DialogCode.Accepted:
             self.progress.setValue(0)
             self.process_status.setText("Cancelled: no plan data was sent.")
             return

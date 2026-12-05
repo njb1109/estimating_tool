@@ -7,7 +7,7 @@ import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QImage, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QPushButton, QTableWidget
 
 from estimating_tool import interactive_app
 from estimating_tool.interactive_app import EstimatingApp
@@ -30,6 +30,15 @@ def _write_png(path):
     image = QImage(16, 16, QImage.Format.Format_RGB32)
     image.fill(Qt.GlobalColor.white)
     assert image.save(str(path))
+
+
+def _accept_with_all_pages_selected(dialog):
+    select_all_button = dialog.findChild(
+        QPushButton, "selectAllPagesButton"
+    )
+    assert select_all_button is not None
+    select_all_button.click()
+    return QDialog.DialogCode.Accepted
 
 
 def test_unavailable_previous_copilot_default_migrates_to_auto():
@@ -267,7 +276,7 @@ def test_declining_page_consent_never_starts_an_api_request(tmp_path, monkeypatc
     monkeypatch.setattr(
         QDialog,
         "exec",
-        lambda _dialog: QDialog.DialogCode.Accepted,
+        _accept_with_all_pages_selected,
     )
     monkeypatch.setattr(
         QMessageBox,
@@ -285,6 +294,56 @@ def test_declining_page_consent_never_starts_an_api_request(tmp_path, monkeypatc
     assert requests == []
     assert window.analysis_worker is None
     assert "no plan data was sent" in window.process_status.text()
+    window.close()
+    store.close()
+
+
+def test_page_selection_starts_unchecked_and_select_all_toggles_all_pages(
+    tmp_path, monkeypatch
+):
+    app = QApplication.instance() or QApplication([])
+    source = tmp_path / "two-page-plan.pdf"
+    _write_pdf(source)
+    store = ProjectStore(database_path=tmp_path / "page-selection.sqlite3")
+    project_id = store.create_project("Page selection project")
+    store.import_plan_file(project_id, source)
+    window = EstimatingApp(project_store=store)
+    window.open_project(project_id)
+
+    def inspect_dialog(dialog):
+        table = dialog.findChild(QTableWidget, "analysisPageTable")
+        select_all_button = dialog.findChild(
+            QPushButton, "selectAllPagesButton"
+        )
+        assert table.rowCount() == 2
+        assert [
+            table.item(row, 0).checkState()
+            for row in range(table.rowCount())
+        ] == [Qt.CheckState.Unchecked, Qt.CheckState.Unchecked]
+
+        select_all_button.click()
+        assert [
+            table.item(row, 0).checkState()
+            for row in range(table.rowCount())
+        ] == [Qt.CheckState.Checked, Qt.CheckState.Checked]
+        assert select_all_button.text() == "Select None"
+
+        select_all_button.click()
+        assert [
+            table.item(row, 0).checkState()
+            for row in range(table.rowCount())
+        ] == [Qt.CheckState.Unchecked, Qt.CheckState.Unchecked]
+        assert select_all_button.text() == "Select All"
+        table.item(1, 0).setCheckState(Qt.CheckState.Checked)
+        assert select_all_button.text() == "Select All"
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QDialog, "exec", inspect_dialog)
+    selected_pages = window._select_pages_for_analysis(
+        store.list_plan_files(project_id)
+    )
+
+    assert [page["page_number"] for page in selected_pages] == [2]
     window.close()
     store.close()
 
@@ -309,7 +368,7 @@ def test_approved_pages_are_sent_and_saved_only_as_unconfirmed_candidates(
     monkeypatch.setattr(
         QDialog,
         "exec",
-        lambda _dialog: QDialog.DialogCode.Accepted,
+        _accept_with_all_pages_selected,
     )
     def approve_pages(_parent, _title, text, *_args, **_kwargs):
         consent_prompts.append(text)

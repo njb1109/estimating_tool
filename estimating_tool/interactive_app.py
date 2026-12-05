@@ -815,6 +815,7 @@ class EstimatingApp(QMainWindow):
         layout = QVBoxLayout(dialog)
         layout.addWidget(QLabel("Choose the exact plan pages to prepare for analysis."))
         table = QTableWidget(0, 2)
+        table.setObjectName("analysisPageTable")
         table.setHorizontalHeaderLabels(["Plan filename", "Page"])
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -835,7 +836,7 @@ class EstimatingApp(QMainWindow):
                     | Qt.ItemFlag.ItemIsUserCheckable
                     | Qt.ItemFlag.ItemIsEnabled
                 )
-                filename.setCheckState(Qt.CheckState.Checked)
+                filename.setCheckState(Qt.CheckState.Unchecked)
                 filename.setData(Qt.ItemDataRole.UserRole, {
                     "plan_id": plan["id"],
                     "stored_path": plan["stored_path"],
@@ -845,11 +846,39 @@ class EstimatingApp(QMainWindow):
                 table.setItem(row, 0, filename)
                 table.setItem(row, 1, QTableWidgetItem(str(page_number)))
         layout.addWidget(table)
+
+        buttons = QHBoxLayout()
+        select_all_button = QPushButton("Select All")
+        select_all_button.setObjectName("selectAllPagesButton")
+
+        def update_select_all_label():
+            items = [table.item(row, 0) for row in range(table.rowCount())]
+            all_selected = bool(items) and all(
+                item.checkState() == Qt.CheckState.Checked for item in items
+            )
+            select_all_button.setText("Select None" if all_selected else "Select All")
+
+        def toggle_all_pages():
+            items = [table.item(row, 0) for row in range(table.rowCount())]
+            all_selected = bool(items) and all(
+                item.checkState() == Qt.CheckState.Checked for item in items
+            )
+            next_state = (
+                Qt.CheckState.Unchecked if all_selected else Qt.CheckState.Checked
+            )
+            for item in items:
+                item.setCheckState(next_state)
+
+        table.itemChanged.connect(update_select_all_label)
+        select_all_button.clicked.connect(toggle_all_pages)
         buttons = QHBoxLayout()
         continue_button = QPushButton("Continue")
         cancel_button = QPushButton("Cancel")
+        buttons.addWidget(select_all_button)
+        buttons.addStretch()
         buttons.addWidget(continue_button)
         buttons.addWidget(cancel_button)
+        update_select_all_label()
         layout.addLayout(buttons)
         continue_button.clicked.connect(dialog.accept)
         cancel_button.clicked.connect(dialog.reject)

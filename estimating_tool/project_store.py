@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import shutil
 from pathlib import Path
@@ -44,6 +45,12 @@ class ProjectStore:
             "CREATE TABLE IF NOT EXISTS measurements "
             "(id INTEGER PRIMARY KEY, project_id INTEGER, name TEXT, value REAL, unit TEXT, "
             "source_page TEXT, evidence TEXT, status TEXT)"
+        )
+        self.connection.execute(
+            "CREATE TABLE IF NOT EXISTS project_estimates ("
+            "project_id INTEGER PRIMARY KEY, status TEXT NOT NULL, "
+            "items_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT "
+            "(strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')))"
         )
         self.connection.execute(
             "CREATE TABLE IF NOT EXISTS candidate_observations ("
@@ -281,10 +288,51 @@ class ProjectStore:
         )
         return [dict(zip(columns, row)) for row in rows]
 
+    def save_estimate(self, project_id, items, status="draft"):
+        if status not in {"draft", "finalized"}:
+            raise ValueError(f"Unsupported estimate status: {status}")
+        if not isinstance(items, list) or not items:
+            raise ValueError("An estimate must contain at least one line item.")
+        project_exists = self.connection.execute(
+            "SELECT 1 FROM projects WHERE id=?", (project_id,)
+        ).fetchone()
+        if project_exists is None:
+            raise ValueError(f"Project does not exist: {project_id}")
+        items_json = json.dumps(items, allow_nan=False)
+        try:
+            self.connection.execute(
+                "INSERT INTO project_estimates (project_id, status, items_json) "
+                "VALUES (?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET "
+                "status=excluded.status, items_json=excluded.items_json, "
+                "updated_at=strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')",
+                (project_id, status, items_json),
+            )
+            self.connection.execute(
+                "UPDATE projects SET updated_at=strftime('%Y-%m-%d %H:%M:%S', "
+                "'now', 'localtime') WHERE id=?",
+                (project_id,),
+            )
+            self.connection.commit()
+        except sqlite3.Error:
+            self.connection.rollback()
+            raise
+
+    def get_estimate(self, project_id):
+        row = self.connection.execute(
+            "SELECT status, items_json FROM project_estimates WHERE project_id=?",
+            (project_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return {"status": row[0], "items": json.loads(row[1])}
+
     def delete_project(self, project_id):
         project_directory = self.projects_directory / str(project_id)
         if project_directory.exists():
             shutil.rmtree(project_directory)
+        self.connection.execute(
+            "DELETE FROM project_estimates WHERE project_id=?", (project_id,)
+        )
         self.connection.execute(
             "DELETE FROM candidate_observations WHERE project_id=?", (project_id,)
         )

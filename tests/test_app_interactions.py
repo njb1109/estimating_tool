@@ -47,6 +47,33 @@ def test_unavailable_previous_copilot_default_migrates_to_auto():
     assert settings.values["copilot_model"] == "auto"
 
 
+def test_estimate_input_dialog_shows_fields_for_selected_type():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.EstimateInputDialog()
+
+    assert [
+        dialog.type_combo.itemText(index)
+        for index in range(dialog.type_combo.count())
+    ] == [
+        "Concrete slab",
+        "Wall framing",
+        "Wall sheathing",
+        "Roof sheathing",
+    ]
+
+    dialog.type_combo.setCurrentText("Wall framing")
+
+    assert dialog.form_stack.currentIndex() == 1
+    assert set(dialog.fields["Wall framing"]) == {
+        "wall_length_ft",
+        "spacing_in",
+    }
+    dialog.fields["Wall framing"]["wall_length_ft"].setText("30")
+    dialog.fields["Wall framing"]["spacing_in"].setText("16")
+    assert dialog.measurements() == {"wall_length_ft": 30, "spacing_in": 16}
+    dialog.close()
+
+
 def test_shell_starts_on_projects_and_can_navigate():
     app = QApplication.instance() or QApplication([])
     window = EstimatingApp()
@@ -290,3 +317,60 @@ def test_unconfirmed_candidates_are_shown_in_review_after_project_open(tmp_path)
     assert window.review_table.item(0, 6).text() == "Review before confirmation"
     window.close()
     store.close()
+
+
+def test_calculate_generates_selected_estimate_and_finalize_persists_it(
+    tmp_path, monkeypatch,
+):
+    app = QApplication.instance() or QApplication([])
+    database_path = tmp_path / "estimate-flow.sqlite3"
+    store = ProjectStore(database_path=database_path)
+    project_id = store.create_project("Estimate flow")
+    window = EstimatingApp(project_store=store)
+    window.open_project(project_id)
+
+    class SelectedEstimateDialog:
+        def __init__(self, _parent):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def selected_type(self):
+            return "Wall framing"
+
+        def measurements(self):
+            return {"wall_length_ft": 30, "spacing_in": 16}
+
+    monkeypatch.setattr(
+        interactive_app, "EstimateInputDialog", SelectedEstimateDialog
+    )
+    monkeypatch.setattr(QMessageBox, "information", lambda *_args, **_kwargs: None)
+
+    window.calculate()
+
+    assert window.stack.currentWidget() == window.estimate_page
+    assert window.estimate_table.rowCount() == 2
+    assert window.estimate_table.item(0, 0).text() == "Wood framing"
+    assert window.estimate_table.item(0, 1).text() == "Studs"
+    assert window.estimate_table.item(0, 2).text() == "24"
+    assert window.estimate_table.item(0, 4).text() == "26"
+    assert window.estimate_table.item(0, 8).text() == "Draft"
+    assert store.get_estimate(project_id)["status"] == "draft"
+
+    window.finalize_estimate()
+
+    assert store.get_estimate(project_id)["status"] == "finalized"
+    assert window.estimate_table.item(0, 8).text() == "Finalized"
+    assert not window.finalize_button.isEnabled()
+    window.close()
+    store.close()
+
+    reopened_store = ProjectStore(database_path=database_path)
+    reopened_window = EstimatingApp(project_store=reopened_store)
+    reopened_window.open_project(project_id)
+    assert reopened_window.estimate_table.rowCount() == 2
+    assert reopened_window.estimate_table.item(0, 1).text() == "Studs"
+    assert reopened_window.estimate_table.item(0, 8).text() == "Finalized"
+    reopened_window.close()
+    reopened_store.close()

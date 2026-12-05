@@ -6,14 +6,15 @@ from pathlib import Path
 from threading import Event
 
 from PySide6.QtCore import Qt, QSettings, QThread, Signal
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QDoubleValidator, QFont
 from PySide6.QtWidgets import (
-    QApplication, QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel,
-    QCheckBox, QLineEdit, QMainWindow, QProgressBar,
+    QApplication, QAbstractItemView, QComboBox, QDialog, QDialogButtonBox,
+    QHBoxLayout, QHeaderView, QLabel, QCheckBox, QLineEdit, QMainWindow, QProgressBar,
     QPushButton, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
     QWidget, QFileDialog, QMessageBox, QFormLayout,
 )
 
+from estimating_tool.estimates import ESTIMATE_TYPES, calculate_selected_estimate
 from estimating_tool.plan_analysis import (
     DEFAULT_MODEL,
     PlanAnalysisError,
@@ -68,6 +69,92 @@ class AnalysisWorker(QThread):
             self.cancelled.emit()
             return
         self.completed.emit(self.project_id, candidates)
+
+
+class EstimateInputDialog(QDialog):
+    FIELD_DEFINITIONS = {
+        "Concrete slab": (
+            ("length_ft", "Slab length (ft)"),
+            ("width_ft", "Slab width (ft)"),
+            ("thickness_in", "Slab thickness (in)"),
+        ),
+        "Wall framing": (
+            ("wall_length_ft", "Wall length (ft)"),
+            ("spacing_in", "Stud spacing (in on center)"),
+        ),
+        "Wall sheathing": (
+            ("length_ft", "Building length (ft)"),
+            ("width_ft", "Building width (ft)"),
+            ("wall_height_ft", "Wall height (ft)"),
+            ("sheet_area_ft2", "Sheet area (ft²; 4 × 8 default)"),
+        ),
+        "Roof sheathing": (
+            ("length_ft", "Building length (ft)"),
+            ("width_ft", "Building width (ft)"),
+            ("overhang_ft", "Overhang on each side (ft)"),
+            ("pitch_rise_in", "Roof pitch rise per 12 in run (in)"),
+            ("sheet_area_ft2", "Sheet area (ft²; 4 × 8 default)"),
+        ),
+    }
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Choose estimate type")
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        self.type_combo = QComboBox()
+        self.type_combo.addItems(ESTIMATE_TYPES)
+        form.addRow("Estimate type:", self.type_combo)
+
+        self.form_stack = QStackedWidget()
+        self.fields = {}
+        for estimate_type in ESTIMATE_TYPES:
+            page = QWidget()
+            page_form = QFormLayout(page)
+            self.fields[estimate_type] = {}
+            for name, label in self.FIELD_DEFINITIONS[estimate_type]:
+                field = QLineEdit()
+                field.setPlaceholderText("Required")
+                field.setValidator(QDoubleValidator(0.0, 10000000.0, 4, field))
+                if name == "sheet_area_ft2":
+                    field.setText("32")
+                self.fields[estimate_type][name] = field
+                page_form.addRow(label, field)
+            self.form_stack.addWidget(page)
+        self.type_combo.currentIndexChanged.connect(self.form_stack.setCurrentIndex)
+        form.addRow(self.form_stack)
+        layout.addLayout(form)
+        layout.addWidget(QLabel(
+            "Enter the dimensions for one estimate type. No values are inferred."
+        ))
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self._accept_if_valid)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def selected_type(self):
+        return self.type_combo.currentText()
+
+    def measurements(self):
+        values = {}
+        for name, field in self.fields[self.selected_type()].items():
+            text = field.text().strip()
+            if not text:
+                raise ValueError(f"Enter a value for {name.replace('_', ' ')}.")
+            values[name] = float(text)
+        return values
+
+    def _accept_if_valid(self):
+        try:
+            calculate_selected_estimate(self.selected_type(), self.measurements())
+        except ValueError as error:
+            QMessageBox.warning(self, "Invalid estimate inputs", str(error))
+            return
+        self.accept()
 
 
 class EstimatingApp(QMainWindow):
@@ -298,10 +385,10 @@ class EstimatingApp(QMainWindow):
         self.estimate_summary.setObjectName("estimateSummary")
         layout.addWidget(self.estimate_summary)
 
-        self.estimate_table = QTableWidget(0, 8)
+        self.estimate_table = QTableWidget(0, 9)
         self.estimate_table.setObjectName("estimateTable")
         headers = ["Group", "Item", "Base quantity", "Waste", "Final quantity", "Unit",
-                   "Source page", "Review status"]
+                   "Source page", "Assumptions", "Review status"]
         self.estimate_table.setHorizontalHeaderLabels(headers)
         self.estimate_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.estimate_table.horizontalHeader().setMinimumHeight(30)
@@ -381,8 +468,7 @@ class EstimatingApp(QMainWindow):
             QMessageBox.information(self, "No project selected", "Select a project in the list first.")
             return
         self.current_project_id = self.selected_project_id
-        self.saved_estimate = False
-        self.calculate_button.setText("Recalculate" if self.saved_estimate else "Calculate")
+        self._load_saved_estimate()
         self.load_project_files()
         self.load_candidate_observations()
         self.navigate("Upload")
@@ -407,6 +493,13 @@ class EstimatingApp(QMainWindow):
                 self.plan_files = []
                 self.plan_list.setRowCount(0)
                 self.upload_hint.setText("Choose a project before uploading plans.")
+                self.saved_estimate = False
+                self.measurements_changed = False
+                self.calculate_button.setText("Calculate")
+                self.estimate_table.setRowCount(0)
+                self.estimate_summary.setText("No estimate calculated.")
+                self.empty_state.setText("")
+                self.set_estimate_actions(False)
             self.selected_project_id = None
             self.refresh_projects()
 
@@ -802,30 +895,94 @@ class EstimatingApp(QMainWindow):
         if not self.current_project_id:
             QMessageBox.information(self, "No project", "Create or open a project before calculating.")
             return
+        dialog = EstimateInputDialog(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            items = calculate_selected_estimate(
+                dialog.selected_type(), dialog.measurements()
+            )
+            self.store.save_estimate(self.current_project_id, items)
+        except (ValueError, sqlite3.Error) as error:
+            QMessageBox.critical(self, "Unable to calculate estimate", str(error))
+            return
         self.saved_estimate = True
         self.measurements_changed = False
         self.calculate_button.setText("Recalculate")
-        self.populate_example_estimate()
+        self._display_estimate(items, "draft")
         self.navigate("Estimate")
 
-    def populate_example_estimate(self):
-        self.estimate_table.setRowCount(1)
-        values = ["Concrete", "Slab", "200 ft³ / 7.41 yd³", "3%",
-                  "206 ft³ / 7.63 yd³", "ft³, yd³", "Page 1", "Confirmed"]
-        for column, value in enumerate(values):
-            self.estimate_table.setItem(0, column, QTableWidgetItem(value))
-        self.estimate_summary.setText("Estimate ready for review")
+    def _load_saved_estimate(self):
+        estimate = self.store.get_estimate(self.current_project_id)
+        self.saved_estimate = estimate is not None
+        self.measurements_changed = False
+        self.calculate_button.setText("Recalculate" if self.saved_estimate else "Calculate")
+        if estimate is None:
+            self.estimate_table.setRowCount(0)
+            self.estimate_summary.setText("No estimate calculated.")
+            self.empty_state.setText("")
+            self.set_estimate_actions(False)
+            return
+        self._display_estimate(estimate["items"], estimate["status"])
+
+    def _display_estimate(self, items, status):
+        finalized = status == "finalized"
+        self.estimate_table.setRowCount(len(items))
+        for row, item in enumerate(items):
+            values = (
+                item["group"],
+                item["item"],
+                item["base_quantity"],
+                item["waste_factor"],
+                item["final_quantity"],
+                item["unit"],
+                item["source_page"],
+                item["assumptions"],
+                "Finalized" if finalized else "Draft",
+            )
+            for column, value in enumerate(values):
+                self.estimate_table.setItem(row, column, QTableWidgetItem(str(value)))
+        self.estimate_summary.setText(
+            "Estimate finalized locally." if finalized
+            else "Draft estimate ready for review."
+        )
         self.empty_state.setText("")
-        self.set_estimate_actions(True)
+        self.set_estimate_actions(True, finalized)
         self.resize_review_table()
 
-    def set_estimate_actions(self, enabled):
+    def set_estimate_actions(self, enabled, finalized=False):
         self.export_pdf_button.setEnabled(enabled)
         self.export_csv_button.setEnabled(enabled)
-        self.finalize_button.setEnabled(enabled)
+        self.finalize_button.setEnabled(enabled and not finalized)
+        self.finalize_button.setText(
+            "Estimate Finalized" if finalized else "Finalize Estimate"
+        )
 
     def finalize_estimate(self):
-        QMessageBox.information(self, "Estimate finalized", "The estimate is finalized locally.")
+        if self.current_project_id is None:
+            QMessageBox.information(
+                self, "No project", "Create or open a project before finalizing."
+            )
+            return
+        estimate = self.store.get_estimate(self.current_project_id)
+        if estimate is None:
+            QMessageBox.information(
+                self, "No estimate", "Calculate an estimate before finalizing."
+            )
+            return
+        if estimate["status"] == "finalized":
+            return
+        try:
+            self.store.save_estimate(
+                self.current_project_id, estimate["items"], status="finalized"
+            )
+        except (ValueError, sqlite3.Error) as error:
+            QMessageBox.critical(self, "Unable to finalize estimate", str(error))
+            return
+        self._display_estimate(estimate["items"], "finalized")
+        QMessageBox.information(
+            self, "Estimate finalized", "The estimate is finalized locally."
+        )
 
     def export_estimate(self, format_name):
         suffix = ".pdf" if format_name == "pdf" else ".csv"

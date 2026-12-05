@@ -124,3 +124,34 @@ def test_candidate_cannot_reference_plan_from_another_project(tmp_path):
         store.add_candidate_observations(second_project, [candidate])
     assert store.list_candidate_observations(first_project) == []
     store.close()
+
+
+def test_estimate_draft_and_finalized_status_persist_per_project(tmp_path):
+    database_path = tmp_path / "estimates.sqlite3"
+    store = ProjectStore(database_path=database_path)
+    project_id = store.create_project("Estimate project")
+    items = [{
+        "group": "Concrete",
+        "item": "Slab",
+        "base_quantity": "200 ft³ / 7.41 yd³",
+        "waste_factor": "3%",
+        "final_quantity": "206 ft³ / 7.63 yd³",
+        "unit": "ft³, yd³",
+        "source_page": "Manual input",
+        "assumptions": "20 ft × 30 ft × 4 in",
+        "review_status": "Draft",
+    }]
+
+    store.save_estimate(project_id, items)
+    assert store.get_estimate(project_id) == {"status": "draft", "items": items}
+    store.close()
+
+    reopened = ProjectStore(database_path=database_path)
+    reopened.save_estimate(project_id, items, status="finalized")
+    assert reopened.get_estimate(project_id) == {
+        "status": "finalized",
+        "items": items,
+    }
+    reopened.delete_project(project_id)
+    assert reopened.get_estimate(project_id) is None
+    reopened.close()

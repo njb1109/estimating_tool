@@ -477,3 +477,10 @@
 
 **Summary of response:** Identified that the Calculate action always displays the same hard-coded concrete slab example. Requested clarification on whether a calculation should support one or multiple selected estimate categories and whether selection should be on Calculate or Finalize.
 **Files changed:** prompt-logs/rykalama.md
+
+## 2026-12-05 12:34 (local time)
+**Prompt:**
+> workflow=calculate_then_finalize, selection=one, type_scope=implemented
+
+**Summary of response:** Implemented a type-and-dimensions dialog for the existing concrete slab, wall framing, wall sheathing, and roof sheathing calculations. Calculate now saves a draft estimate; Finalize separately records finalized status, both persist per project, and the spec and tests were updated.
+**Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, estimating_tool/project_store.py, spec.md, tests/test_estimates.py, tests/test_app_interactions.py, tests/test_project_store.py, prompt-logs/rykalama.md

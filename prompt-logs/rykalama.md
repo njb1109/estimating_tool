@@ -484,3 +484,10 @@
 
 **Summary of response:** Implemented a type-and-dimensions dialog for the existing concrete slab, wall framing, wall sheathing, and roof sheathing calculations. Calculate now saves a draft estimate; Finalize separately records finalized status, both persist per project, and the spec and tests were updated.
 **Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, estimating_tool/project_store.py, spec.md, tests/test_estimates.py, tests/test_app_interactions.py, tests/test_project_store.py, prompt-logs/rykalama.md
+
+## 2026-12-05 12:44 (local time)
+**Prompt:**
+> On the calculate page in the app, can we have it so that it uses the dimensions from the estimate for the different items to be estimated, like the framing, slab, etc?
+
+**Summary of response:** Traced the current data flow and found Calculate asks for fresh dimensions in a separate dialog; Review-table measurements are not used by calculations, and Copilot values remain unconfirmed. Asked whether to use saved Review dimensions or keep type-specific Calculate inputs, and whether to calculate one or multiple categories per estimate.
+**Files changed:** prompt-logs/rykalama.md

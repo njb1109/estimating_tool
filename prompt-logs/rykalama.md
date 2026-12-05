@@ -449,3 +449,10 @@
 
 **Summary of response:** Identified that the app's fixed default model is not enabled for this Copilot account. Changed the default to Auto model selection, migrated the old saved default, and added focused coverage and specification guidance.
 **Files changed:** estimating_tool/plan_analysis.py, estimating_tool/interactive_app.py, spec.md, tests/test_app_interactions.py, prompt-logs/rykalama.md
+
+## 2026-12-05 12:21 (local time)
+**Prompt:**
+> I am having another problem. It is saying no visible measurements are found. What could be causing this?
+
+**Summary of response:** Traced the message to a successful Copilot response containing an empty observations list. Explained common causes related to selected pages, image legibility and scaling, and the extraction request's restriction to visible measurements.
+**Files changed:** prompt-logs/rykalama.md

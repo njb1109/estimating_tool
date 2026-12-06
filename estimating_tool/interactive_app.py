@@ -191,7 +191,7 @@ class MeasurementReviewDialog(QDialog):
             index = self.dimension_combo.findData(dimension_key)
             self.dimension_combo.setCurrentIndex(index)
         else:
-            self.source_edit.setText("Manual input")
+            self.source_edit.clear()
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok

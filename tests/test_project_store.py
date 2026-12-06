@@ -158,6 +158,36 @@ def test_candidate_cannot_reference_plan_from_another_project(tmp_path):
     store.close()
 
 
+def test_manual_measurement_can_be_saved_without_evidence_but_needs_source(tmp_path):
+    store = ProjectStore(database_path=tmp_path / "measurements.sqlite3")
+    project_id = store.create_project("Manual measurement project")
+    measurement_id = store.save_measurement(
+        project_id,
+        "Footprint length",
+        30,
+        "ft",
+        "plan.pdf — page 1",
+        "",
+        "footprint_length_ft",
+    )
+
+    saved = store.list_measurements(project_id)[0]
+    assert saved["id"] == measurement_id
+    assert saved["evidence"] == ""
+
+    with pytest.raises(ValueError, match="name, unit, and source are required"):
+        store.save_measurement(
+            project_id,
+            "Footprint length",
+            30,
+            "ft",
+            "",
+            "",
+            "footprint_length_ft",
+        )
+    store.close()
+
+
 def test_estimate_draft_and_finalized_status_persist_per_project(tmp_path):
     database_path = tmp_path / "estimates.sqlite3"
     store = ProjectStore(database_path=database_path)

@@ -365,9 +365,13 @@ class ProjectStore:
             raise ValueError("Choose a supported calculation dimension.")
         if not all(
             isinstance(text, str) and text.strip()
-            for text in (name, unit, source_page, evidence)
+            for text in (name, unit, source_page)
         ):
-            raise ValueError("Measurement name, unit, source, and evidence are required.")
+            raise ValueError("Measurement name, unit, and source are required.")
+        if not isinstance(evidence, str):
+            raise ValueError("Measurement evidence must be text.")
+        if candidate_id is not None and not evidence.strip():
+            raise ValueError("AI candidate measurements require evidence.")
         try:
             numeric_value = float(value)
         except (TypeError, ValueError) as error:

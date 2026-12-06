@@ -133,6 +133,9 @@ def test_measurement_dialog_maps_and_converts_a_dimension():
     dialog.name_edit.setText("Plan footprint dimension")
     dialog.value_edit.setText("24")
     dialog.unit_edit.setText("in")
+    assert dialog.source_edit.text() == ""
+    with pytest.raises(ValueError, match="source page are required"):
+        dialog.measurement()
     dialog.source_edit.setText("plan.pdf — page 1")
 
     assert dialog.measurement() == {

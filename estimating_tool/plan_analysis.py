@@ -3,6 +3,7 @@ import base64
 import json
 import math
 import sys
+import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from PySide6.QtPdf import QPdfDocument
 
 DEFAULT_MODEL = "auto"
 MAX_PREPARED_PAGE_DIMENSION = 2048
+MAX_EVIDENCE_NOTE_LENGTH = 120
+MAX_EVIDENCE_NOTE_WORDS = 8
 SUPPORTED_UNITS = {
     "ft", "foot", "feet", "in", "inch", "inches", "ft²", "sq ft", "square feet",
     "ft³", "cu ft", "cubic feet", "yd³", "cu yd", "cubic yards", "lb", "lbs",
@@ -175,13 +178,23 @@ def _decode_candidates(response_text, pages):
             "" if _supported_unit(unit)
             else f"Unsupported or non-US customary unit: {unit}"
         )
+        evidence_note = textwrap.shorten(
+            evidence.strip(),
+            width=MAX_EVIDENCE_NOTE_LENGTH,
+            placeholder="...",
+        )
+        evidence_words = evidence_note.split()
+        if len(evidence_words) > MAX_EVIDENCE_NOTE_WORDS:
+            evidence_note = " ".join(
+                evidence_words[:MAX_EVIDENCE_NOTE_WORDS - 1]
+            ) + "..."
         candidates.append({
             "source_plan_id": source_page.plan_id,
             "source_page": source_reference,
             "name": name.strip(),
             "value": str(value),
             "unit": unit.strip(),
-            "evidence": evidence.strip(),
+            "evidence": evidence_note,
             "uncertainty_status": uncertainty,
             "validation_error": validation_error,
             "status": "unconfirmed",
@@ -218,10 +231,11 @@ def request_copilot_candidates(pages, model=DEFAULT_MODEL, timeout=60):
         "width, preserve each respective axis. Do not guess a dimension's "
         "orientation or type when the plan does not show it clearly; preserve the "
         "visible wording and mark it uncertain. "
+        "Keep each evidence_note to a concise visible clue of no more than 8 words. "
         "Return only valid JSON with this shape: "
         '{"observations":[{"source_page":"exact supplied reference","name":"visible '
         'measurement or callout","value":"literal visible value","unit":"US customary '
-        'unit or the printed unit","evidence_note":"brief visible evidence",'
+        'unit or the printed unit","evidence_note":"short clue, at most 8 words",'
         '"uncertainty_status":"uncertain or not_uncertain"}]}. '
         "Use an empty observations array if no measurements are legible. Include "
         "uncertain observations but mark them uncertain. The approved source-page "

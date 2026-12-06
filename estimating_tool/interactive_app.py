@@ -152,11 +152,20 @@ class MeasurementReviewDialog(QDialog):
         self.unit_edit = QLineEdit()
         self.source_edit = QLineEdit()
         self.evidence_edit = QLineEdit()
+        self.evidence_is_required = (
+            requires_verification
+            or (
+                measurement is not None
+                and measurement.get("source_page") != "Manual input"
+                and bool(measurement.get("evidence"))
+            )
+        )
         form.addRow("Measurement name:", self.name_edit)
         form.addRow("Value:", self.value_edit)
         form.addRow("Unit (use the unit shown for the dimension):", self.unit_edit)
         form.addRow("Source page:", self.source_edit)
-        form.addRow("Evidence:", self.evidence_edit)
+        if self.evidence_is_required:
+            form.addRow("Evidence:", self.evidence_edit)
         layout.addLayout(form)
         layout.addWidget(QLabel(
             "Only confirmed dimensions are used in estimates. Values are converted "
@@ -183,7 +192,6 @@ class MeasurementReviewDialog(QDialog):
             self.dimension_combo.setCurrentIndex(index)
         else:
             self.source_edit.setText("Manual input")
-            self.evidence_edit.setText("Entered by estimator.")
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
@@ -211,8 +219,15 @@ class MeasurementReviewDialog(QDialog):
         name = self.name_edit.text().strip()
         source_page = self.source_edit.text().strip()
         evidence = self.evidence_edit.text().strip()
-        if not name or not source_page or not evidence:
-            raise ValueError("Measurement name, source page, and evidence are required.")
+        if (
+            not name or not source_page
+            or (self.evidence_is_required and not evidence)
+        ):
+            if self.evidence_is_required:
+                raise ValueError(
+                    "Measurement name, source page, and evidence are required."
+                )
+            raise ValueError("Measurement name and source page are required.")
         value, unit = normalize_dimension_value(
             self.value_edit.text(), self.unit_edit.text(), dimension_key
         )
@@ -226,7 +241,7 @@ class MeasurementReviewDialog(QDialog):
             "value": value,
             "unit": unit,
             "source_page": source_page,
-            "evidence": evidence,
+            "evidence": evidence if self.evidence_is_required else "",
         }
 
     def _accept_if_valid(self):
@@ -570,6 +585,8 @@ class EstimatingApp(QMainWindow):
         self.review_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.review_table.horizontalHeader().setMinimumHeight(30)
         self.review_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.review_table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.review_table.setTextElideMode(Qt.ElideNone)
         self.review_table.setWordWrap(False)
         layout.addWidget(self.review_table, 1)
 

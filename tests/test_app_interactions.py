@@ -8,8 +8,9 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QImage, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QHeaderView, QLabel, QLineEdit, QListWidget, QMessageBox,
-    QPushButton, QScrollArea, QTableWidget,
+    QApplication, QAbstractItemView, QDialog, QHeaderView, QLabel, QLineEdit,
+    QListWidget, QMessageBox, QPushButton, QScrollArea, QTableWidget,
+    QTableWidgetItem,
 )
 
 from estimating_tool import interactive_app
@@ -133,7 +134,6 @@ def test_measurement_dialog_maps_and_converts_a_dimension():
     dialog.value_edit.setText("24")
     dialog.unit_edit.setText("in")
     dialog.source_edit.setText("plan.pdf — page 1")
-    dialog.evidence_edit.setText("Dimension callout.")
 
     assert dialog.measurement() == {
         "dimension_key": "footprint_length_ft",
@@ -141,8 +141,9 @@ def test_measurement_dialog_maps_and_converts_a_dimension():
         "value": 2,
         "unit": "ft",
         "source_page": "plan.pdf — page 1",
-        "evidence": "Dimension callout.",
+        "evidence": "",
     }
+    assert not dialog.evidence_is_required
     dialog.close()
 
 
@@ -160,6 +161,7 @@ def test_candidate_measurement_requires_explicit_source_verification():
         requires_verification=True,
     )
     assert dialog.dimension_combo.currentData() == "footprint_length_ft"
+    assert dialog.evidence_is_required
 
     with pytest.raises(ValueError, match="confirm the candidate"):
         dialog.measurement()
@@ -167,6 +169,50 @@ def test_candidate_measurement_requires_explicit_source_verification():
     dialog.verification.setChecked(True)
     assert dialog.measurement()["value"] == 30
     dialog.close()
+
+
+def test_manual_measurement_with_source_reference_does_not_require_evidence():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.MeasurementReviewDialog({
+        "name": "Wall length",
+        "value": "30",
+        "unit": "ft",
+        "source_page": "plan.pdf — page 1",
+        "evidence": "",
+        "dimension_key": "footprint_length_ft",
+    })
+
+    assert not dialog.evidence_is_required
+    assert dialog.measurement()["evidence"] == ""
+    dialog.close()
+
+
+def test_review_table_keeps_full_cell_text_available_by_horizontal_scrolling():
+    app = QApplication.instance() or QApplication([])
+    window = EstimatingApp()
+    window.resize(900, 600)
+    window.review_table.insertRow(0)
+    values = [
+        "Long measurement entry " * 10,
+        "30",
+        "ft",
+        "long-plan-filename.pdf, page 1 (upload 100)",
+        "",
+        "Confirmed",
+    ]
+    for column, value in enumerate(values):
+        window.review_table.setItem(0, column, QTableWidgetItem(value))
+    window.resize_review_table()
+    window.show()
+    app.processEvents()
+
+    assert window.review_table.textElideMode() == Qt.TextElideMode.ElideNone
+    assert (
+        window.review_table.horizontalScrollMode()
+        == QAbstractItemView.ScrollMode.ScrollPerPixel
+    )
+    assert window.review_table.horizontalScrollBar().maximum() > 0
+    window.close()
 
 
 def test_copilot_consent_page_list_can_be_scrolled():

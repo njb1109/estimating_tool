@@ -77,7 +77,7 @@ def test_copilot_request_contains_only_supplied_pages_and_returns_unconfirmed_ca
             "name": "Footing width",
             "value": "24",
             "unit": "in",
-            "evidence_note": "Callout beside footing section.",
+            "evidence_note": "Visible callout near footing section " * 8,
             "uncertainty_status": "not_uncertain",
         }, {
             "source_page": page.source_reference,
@@ -142,7 +142,13 @@ def test_copilot_request_contains_only_supplied_pages_and_returns_unconfirmed_ca
     assert candidates[0]["source_plan_id"] == 12
     assert candidates[0]["status"] == "unconfirmed"
     assert candidates[0]["unit"] == "in"
+    assert len(candidates[0]["evidence"]) <= plan_analysis.MAX_EVIDENCE_NOTE_LENGTH
+    assert len(candidates[0]["evidence"].split()) <= (
+        plan_analysis.MAX_EVIDENCE_NOTE_WORDS
+    )
+    assert candidates[0]["evidence"].endswith("...")
     assert candidates[0]["validation_error"] == ""
+    assert "no more than 8 words" in captured["prompt"]
     assert candidates[1]["status"] == "unconfirmed"
     assert candidates[1]["validation_error"]
     assert candidates[1]["uncertainty_status"] == "uncertain"

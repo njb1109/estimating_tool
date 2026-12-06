@@ -427,6 +427,8 @@ For each validation case, record the inputs entered, the observed result, and th
 **Measurement evidence**
 
 - Add a manual measurement without entering evidence; verify its source-page field starts blank but is required, and an AI candidate still has its evidence field.
+- Choose two different measurement presets in succession.
+- Expected: the auto-filled measurement name and unit update to match the newly selected preset.
 - Provide an AI response with an overly long evidence note.
 - Expected: manual entry saves without evidence after a source page is entered, while AI evidence remains visible and is shortened to a concise note.
 

@@ -160,6 +160,8 @@ class MeasurementReviewDialog(QDialog):
                 and bool(measurement.get("evidence"))
             )
         )
+        self._autofilled_name = None
+        self._autofilled_unit = None
         form.addRow("Measurement name:", self.name_edit)
         form.addRow("Value:", self.value_edit)
         form.addRow("Unit (use the unit shown for the dimension):", self.unit_edit)
@@ -203,10 +205,21 @@ class MeasurementReviewDialog(QDialog):
 
     def _fill_dimension_hint(self):
         key = self.dimension_combo.currentData()
-        if key and not self.name_edit.text().strip():
-            self.name_edit.setText(DIMENSION_DEFINITIONS[key][0])
-        if key and not self.unit_edit.text().strip():
-            self.unit_edit.setText(DIMENSION_DEFINITIONS[key][1])
+        if not key:
+            return
+        name, unit = DIMENSION_DEFINITIONS[key]
+        current_name = self.name_edit.text().strip()
+        if not current_name or current_name == self._autofilled_name:
+            self.name_edit.setText(name)
+            self._autofilled_name = name
+        else:
+            self._autofilled_name = None
+        current_unit = self.unit_edit.text().strip()
+        if not current_unit or current_unit == self._autofilled_unit:
+            self.unit_edit.setText(unit)
+            self._autofilled_unit = unit
+        else:
+            self._autofilled_unit = None
 
     def measurement(self):
         if self.verification is not None and not self.verification.isChecked():

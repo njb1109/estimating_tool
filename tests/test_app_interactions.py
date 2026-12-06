@@ -150,6 +150,28 @@ def test_measurement_dialog_maps_and_converts_a_dimension():
     dialog.close()
 
 
+def test_measurement_preset_updates_autofilled_name_and_unit():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.MeasurementReviewDialog()
+    first_preset = "footprint_length_ft"
+    second_preset = "slab_thickness_in"
+
+    dialog.dimension_combo.setCurrentIndex(
+        dialog.dimension_combo.findData(first_preset)
+    )
+    first_name, first_unit = interactive_app.DIMENSION_DEFINITIONS[first_preset]
+    assert dialog.name_edit.text() == first_name
+    assert dialog.unit_edit.text() == first_unit
+
+    dialog.dimension_combo.setCurrentIndex(
+        dialog.dimension_combo.findData(second_preset)
+    )
+    second_name, second_unit = interactive_app.DIMENSION_DEFINITIONS[second_preset]
+    assert dialog.name_edit.text() == second_name
+    assert dialog.unit_edit.text() == second_unit
+    dialog.close()
+
+
 def test_candidate_measurement_requires_explicit_source_verification():
     app = QApplication.instance() or QApplication([])
     dialog = interactive_app.MeasurementReviewDialog(

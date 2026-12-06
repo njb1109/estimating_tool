@@ -9,7 +9,7 @@ ESTIMATE_TYPES = (
     "Roof sheathing",
 )
 
-DEFAULT_WALL_SHEATHING_SHEET_AREA_FT2: float = 32
+DEFAULT_SHEATHING_SHEET_AREA_FT2: float = 32
 
 DIMENSION_DEFINITIONS = {
     "footprint_length_ft": ("Footprint length", "ft"),
@@ -33,7 +33,7 @@ ESTIMATE_REQUIREMENTS = {
     ),
     "Roof sheathing": (
         "footprint_length_ft", "footprint_width_ft", "roof_overhang_ft",
-        "pitch_rise_in", "sheet_area_ft2",
+        "pitch_rise_in",
     ),
 }
 
@@ -229,7 +229,7 @@ def calculate_wall_sheathing(
     length_ft,
     width_ft,
     wall_height_ft,
-    sheet_area_ft2: float = DEFAULT_WALL_SHEATHING_SHEET_AREA_FT2,
+    sheet_area_ft2: float = DEFAULT_SHEATHING_SHEET_AREA_FT2,
     waste=0.05,
 ):
     perimeter = 2 * (length_ft + width_ft)
@@ -253,7 +253,7 @@ def calculate_roof_sheathing(
     width_ft,
     overhang_ft,
     pitch_multiplier,
-    sheet_area_ft2: float = 32,
+    sheet_area_ft2: float = DEFAULT_SHEATHING_SHEET_AREA_FT2,
     waste=0.05,
 ):
     plan_area = (length_ft + 2 * overhang_ft) * (width_ft + 2 * overhang_ft)
@@ -356,7 +356,7 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
             f"Building: {length:g} ft × {width:g} ft; total exterior wall "
             f"length: {perimeter:g} ft; wall height: {wall_height:g} ft; "
             f"calculated wall area: {wall_area:g} ft²; standard sheet area: "
-            f"{DEFAULT_WALL_SHEATHING_SHEET_AREA_FT2} ft²/sheet. "
+            f"{DEFAULT_SHEATHING_SHEET_AREA_FT2} ft²/sheet. "
             f"{result['formula']}"
         )
         return [
@@ -385,17 +385,16 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
         pitch_rise = _positive_measurement(
             measurements, "pitch_rise_in", "roof pitch rise", allow_zero=True
         )
-        sheet_area = _positive_measurement(
-            measurements, "sheet_area_ft2", "sheet area"
-        )
-        pitch_multiplier = math.sqrt(1 + (pitch_rise / 12) ** 2)
+        pitch_multiplier = round(math.sqrt(1 + (pitch_rise / 12) ** 2), 3)
         result = calculate_roof_sheathing(
-            length, width, overhang, pitch_multiplier, sheet_area
+            length, width, overhang, pitch_multiplier
         )
         assumptions = (
             f"Building: {length:g} ft × {width:g} ft; overhang: {overhang:g} ft "
-            f"on each side; pitch: {pitch_rise:g}/12; sheet area: "
-            f"{sheet_area:g} ft². {result['formula']}"
+            f"on each side; pitch: {pitch_rise:g}/12; calculated roof area: "
+            f"{result['surface_area']:g} ft²; standard sheet area: "
+            f"{DEFAULT_SHEATHING_SHEET_AREA_FT2} ft²/sheet. "
+            f"{result['formula']}"
         )
         return [
             _estimate_item(

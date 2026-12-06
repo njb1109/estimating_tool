@@ -437,3 +437,10 @@
 
 **Summary of response:** Updated wall sheathing to derive exterior wall area from confirmed footprint dimensions and wall height, use standard 4 × 8 ft sheet coverage, and never request wall area or wall sheet coverage as user inputs. Kept roof sheet coverage as a separate input, updated specification and regression tests, and verified the test suite and Pylance diagnostics.
 **Files changed:** estimating_tool/estimates.py, tests/test_estimates.py, tests/test_app_interactions.py, spec.md, prompt-logs/Lutin1245.md
+
+## 2026-12-05 18:03 (-07:00)
+**Prompt:**
+> the same things about thewall sheathing should also apply to the calculations for the roof sheathing
+
+**Summary of response:** Updated roof sheathing to derive roof area from confirmed footprint dimensions, overhangs, and pitch, use standard 4 × 8 ft sheet coverage, and never request roof or sheet area inputs. Matched the pitch multiplier precision to the spec and added regression coverage; all 55 tests pass with no Pylance diagnostics in the calculation module.
+**Files changed:** estimating_tool/estimates.py, tests/test_estimates.py, tests/test_app_interactions.py, spec.md, prompt-logs/Lutin1245.md

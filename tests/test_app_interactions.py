@@ -123,7 +123,8 @@ def test_estimate_input_dialog_prompts_for_dimensions_missing_from_the_plan():
     assert dialog.manual_dimensions() == {"wall_height_ft": 9}
     assert "sheet_area_ft2" not in dialog.missing_fields
     dialog.checkboxes["Roof sheathing"].setChecked(True)
-    assert "sheet_area_ft2" in dialog.missing_fields
+    assert "sheet_area_ft2" not in dialog.missing_fields
+    assert {"roof_overhang_ft", "pitch_rise_in"}.issubset(dialog.missing_fields)
     dialog.close()
 
 

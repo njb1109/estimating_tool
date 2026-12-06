@@ -70,7 +70,6 @@ def test_selected_estimate_uses_requested_type_and_dimensions():
             "footprint_width_ft": 40,
             "roof_overhang_ft": 2,
             "pitch_rise_in": 6,
-            "sheet_area_ft2": 32,
         },
     )
 
@@ -172,6 +171,39 @@ def test_wall_sheathing_uses_derived_area_and_standard_sheet_coverage():
     assert result["final_quantity"] == "42"
     assert "calculated wall area: 1260 ft²" in result["assumptions"]
     assert "standard sheet area: 32 ft²/sheet" in result["assumptions"]
+
+
+def test_roof_sheathing_does_not_require_area_or_sheet_coverage_input():
+    dimensions = {
+        "footprint_length_ft": 30,
+        "footprint_width_ft": 40,
+        "roof_overhang_ft": 2,
+        "pitch_rise_in": 6,
+    }
+
+    assert missing_estimate_dimensions("Roof sheathing", dimensions) == []
+
+    result = calculate_selected_estimate("Roof sheathing", dimensions)[0]
+    assert result["base_quantity"] == "53"
+    assert result["final_quantity"] == "56"
+    assert "calculated roof area: 1672.53 ft²" in result["assumptions"]
+    assert "standard sheet area: 32 ft²/sheet" in result["assumptions"]
+
+
+def test_roof_sheathing_ignores_saved_sheet_area_measurement():
+    result = calculate_selected_estimate(
+        "Roof sheathing",
+        {
+            "footprint_length_ft": 30,
+            "footprint_width_ft": 40,
+            "roof_overhang_ft": 2,
+            "pitch_rise_in": 6,
+            "sheet_area_ft2": 64,
+        },
+    )[0]
+
+    assert result["base_quantity"] == "53"
+    assert result["final_quantity"] == "56"
 
 
 def test_multiple_estimate_types_reuse_confirmed_dimensions_and_sources():

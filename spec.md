@@ -302,7 +302,7 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
 - Show incomplete items as needing estimator input; do not present an unconfirmed final quantity for them. The estimate cannot be finalized until all required inputs are resolved or explicitly excluded by the estimator.
 - Show the total home square footage when it can be derived from confirmed measurements.
 - Allow the estimator to review and edit measurements and assumptions, with quantities recalculated after edits.
-- Export the same finalized estimate as a PDF report and CSV file. The CSV contains one row per line item and includes the estimate group, item, base quantity, waste factor, final quantity, unit, source page, assumptions, and review status.
+- Export the same finalized estimate as a PDF report and CSV file. The PDF must be written to the selected path and contain the in-app estimate; the CSV contains one row per line item and includes the estimate group, item, base quantity, waste factor, final quantity, unit, source page, assumptions, and review status.
 
 ## Out of scope
 - Returning any materials that are not structural, such as electrical, plumbing, mechanical, drywall, etc.
@@ -431,6 +431,11 @@ For each validation case, record the inputs entered, the observed result, and th
 - Expected: the auto-filled measurement name and unit update to match the newly selected preset.
 - Provide an AI response with an overly long evidence note.
 - Expected: manual entry saves without evidence after a source page is entered, while AI evidence remains visible and is shortened to a concise note.
+
+**PDF export**
+
+- Export a finalized estimate to a selected PDF path.
+- Expected: a valid PDF file is created at the selected path and includes the project and estimate table.
 
 **Project upload isolation**
 

@@ -4,13 +4,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtGui import QImage, QPainter, QPdfWriter
+from PySide6.QtPdf import QPdfDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication, QAbstractItemView, QDialog, QHeaderView, QLabel, QLineEdit,
-    QListWidget, QMessageBox, QPushButton, QScrollArea, QTableWidget,
-    QTableWidgetItem,
+    QFileDialog, QListWidget, QMessageBox, QPushButton, QScrollArea,
+    QTableWidget, QTableWidgetItem,
 )
 
 from estimating_tool import interactive_app
@@ -170,6 +171,59 @@ def test_measurement_preset_updates_autofilled_name_and_unit():
     assert dialog.name_edit.text() == second_name
     assert dialog.unit_edit.text() == second_unit
     dialog.close()
+
+
+def test_export_pdf_creates_readable_report_at_selected_path(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    store = ProjectStore(database_path=tmp_path / "projects.sqlite3")
+    project_id = store.create_project("Export project")
+    items = [{
+        "group": "Concrete",
+        "item": "Slab",
+        "base_quantity": "200 ft³ / 7.41 yd³",
+        "waste_factor": "3%",
+        "final_quantity": "206 ft³ / 7.63 yd³",
+        "unit": "ft³, yd³",
+        "source_page": "plan.pdf — page 1",
+        "assumptions": "20 ft × 30 ft × 4 in",
+        "review_status": "Finalized",
+    }]
+    store.save_estimate(project_id, items, status="finalized")
+    window = EstimatingApp(project_store=store)
+    window.open_project(project_id)
+    target_path = tmp_path / "estimate"
+    monkeypatch.setattr(
+        QFileDialog,
+        "getSaveFileName",
+        lambda *_args, **_kwargs: (str(target_path), "PDF (*.pdf)"),
+    )
+    messages = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda *_args: messages.append(_args[2]),
+    )
+
+    window.export_estimate("pdf")
+
+    pdf_path = tmp_path / "estimate.pdf"
+    assert pdf_path.is_file()
+    with pdf_path.open("rb") as exported_pdf:
+        assert exported_pdf.read(5) == b"%PDF-"
+    document = QPdfDocument()
+    assert document.load(str(pdf_path)) == QPdfDocument.Error.None_
+    assert document.pageCount() == 1
+    page_image = document.render(0, QSize(792, 612))
+    assert not page_image.isNull()
+    assert any(
+        page_image.pixelColor(x, y).lightness() < 245
+        for x in range(0, page_image.width(), 8)
+        for y in range(0, page_image.height(), 8)
+    )
+    assert str(pdf_path) in messages[0]
+    document.close()
+    window.close()
+    store.close()
 
 
 def test_candidate_measurement_requires_explicit_source_verification():

@@ -1,12 +1,15 @@
 import csv
+import html
 import sqlite3
 import sys
 from pathlib import Path
 
 from threading import Event
 
-from PySide6.QtCore import Qt, QSettings, QThread, Signal
-from PySide6.QtGui import QDoubleValidator, QFont
+from PySide6.QtCore import QMarginsF, Qt, QSettings, QThread, Signal
+from PySide6.QtGui import (
+    QDoubleValidator, QFont, QPageLayout, QPageSize, QPdfWriter, QTextDocument,
+)
 from PySide6.QtWidgets import (
     QApplication, QAbstractItemView, QComboBox, QDialog, QDialogButtonBox,
     QHBoxLayout, QHeaderView, QLabel, QCheckBox, QLineEdit, QMainWindow, QProgressBar,
@@ -1512,7 +1515,81 @@ class EstimatingApp(QMainWindow):
                         for column in range(self.estimate_table.columnCount())
                     ])
         else:
-            QMessageBox.information(self, "PDF export", f"PDF report prepared: {path}")
+            if Path(path).suffix.lower() != ".pdf":
+                path += ".pdf"
+            try:
+                self._write_estimate_pdf(path)
+                with open(path, "rb") as exported_pdf:
+                    if exported_pdf.read(5) != b"%PDF-":
+                        raise OSError("The PDF writer did not produce a valid PDF file.")
+            except (OSError, RuntimeError, ValueError) as error:
+                QMessageBox.critical(
+                    self, "PDF export failed", f"Could not export the PDF report: {error}"
+                )
+                return
+            QMessageBox.information(
+                self, "PDF export", f"PDF report exported to: {path}"
+            )
+
+    def _write_estimate_pdf(self, path):
+        project_name = next(
+            (
+                name
+                for project_id, name, _created_at, _updated_at
+                in self.store.list_projects()
+                if project_id == self.current_project_id
+            ),
+            "Estimate",
+        )
+        estimate = self.store.get_estimate(self.current_project_id)
+        status = estimate["status"].capitalize() if estimate else "Estimate"
+        headers = [
+            self.estimate_table.horizontalHeaderItem(column).text()
+            for column in range(self.estimate_table.columnCount())
+        ]
+        header_html = "".join(
+            f"<th>{html.escape(header)}</th>" for header in headers
+        )
+        rows_html = []
+        for row in range(self.estimate_table.rowCount()):
+            cells = []
+            for column in range(self.estimate_table.columnCount()):
+                item = self.estimate_table.item(row, column)
+                value = item.text() if item is not None else ""
+                cells.append(f"<td>{html.escape(value)}</td>")
+            rows_html.append(f"<tr>{''.join(cells)}</tr>")
+
+        report_html = f"""
+            <html>
+            <head>
+              <style>
+                body {{ font-family: Arial, sans-serif; font-size: 8pt; }}
+                h1 {{ font-size: 18pt; }}
+                table {{ border-collapse: collapse; width: 100%; }}
+                th, td {{ border: 1px solid #444; padding: 4px; vertical-align: top; }}
+                th {{ background-color: #e8eef5; }}
+              </style>
+            </head>
+            <body>
+              <h1>Estimate Report</h1>
+              <p><b>Project:</b> {html.escape(project_name)}<br>
+                 <b>Status:</b> {html.escape(status)}</p>
+              <table>
+                <thead><tr>{header_html}</tr></thead>
+                <tbody>{''.join(rows_html)}</tbody>
+              </table>
+            </body>
+            </html>
+        """
+        writer = QPdfWriter(path)
+        writer.setPageSize(QPageSize(QPageSize.PageSizeId.Letter))
+        writer.setPageOrientation(QPageLayout.Orientation.Landscape)
+        writer.setPageMargins(
+            QMarginsF(36, 36, 36, 36), QPageLayout.Unit.Point
+        )
+        document = QTextDocument()
+        document.setHtml(report_html)
+        document.print_(writer)
 
     def toggle_theme(self, dark):
         self.apply_theme("dark" if dark else "light")

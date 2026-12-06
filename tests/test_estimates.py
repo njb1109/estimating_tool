@@ -61,7 +61,6 @@ def test_selected_estimate_uses_requested_type_and_dimensions():
             "footprint_length_ft": 30,
             "footprint_width_ft": 40,
             "wall_height_ft": 9,
-            "sheet_area_ft2": 32,
         },
     )
     roof_sheathing = calculate_selected_estimate(
@@ -81,6 +80,8 @@ def test_selected_estimate_uses_requested_type_and_dimensions():
     assert framing[0]["final_quantity"] == "26"
     assert wall_sheathing[0]["base_quantity"] == "40"
     assert wall_sheathing[0]["final_quantity"] == "42"
+    assert "area = perimeter × 9 ft" in wall_sheathing[0]["assumptions"]
+    assert "32 ft²/sheet" in wall_sheathing[0]["assumptions"]
     assert roof_sheathing[0]["base_quantity"] == "53"
     assert roof_sheathing[0]["final_quantity"] == "56"
 
@@ -143,6 +144,34 @@ def test_wall_framing_uses_footprint_length_and_accepts_legacy_width():
         "Wall framing",
         {"footprint_width_ft": 30, "stud_spacing_in": 16},
     ) == []
+
+
+def test_wall_sheathing_does_not_require_wall_area_or_sheet_area_input():
+    assert missing_estimate_dimensions(
+        "Wall sheathing",
+        {
+            "footprint_length_ft": 30,
+            "footprint_width_ft": 40,
+            "wall_height_ft": 9,
+        },
+    ) == []
+
+
+def test_wall_sheathing_uses_derived_area_and_standard_sheet_coverage():
+    result = calculate_selected_estimate(
+        "Wall sheathing",
+        {
+            "footprint_length_ft": 30,
+            "footprint_width_ft": 40,
+            "wall_height_ft": 9,
+            "sheet_area_ft2": 64,
+        },
+    )[0]
+
+    assert result["base_quantity"] == "40"
+    assert result["final_quantity"] == "42"
+    assert "calculated wall area: 1260 ft²" in result["assumptions"]
+    assert "standard sheet area: 32 ft²/sheet" in result["assumptions"]
 
 
 def test_multiple_estimate_types_reuse_confirmed_dimensions_and_sources():

@@ -133,6 +133,7 @@ Add the overhang to the rafter length. For trusses, count one per spacing interv
 
 - Sheets = area in ft² ÷ 32 (a 4 × 8 sheet covers 32 ft²).
 - Walls: sheets = (wall length × height) ÷ 32, minus large openings.
+- For perimeter wall sheathing, calculate total exterior wall length from the confirmed footprint dimensions, then multiply by confirmed wall height. Never ask the estimator to enter total wall sheathing area. Use the standard 4 × 8 ft sheet coverage (32 ft²/sheet) for wall-sheathing estimates.
 - Floors and roofs: use surface area; for roofs, multiply plan area by the pitch factor above.
 - Waste: use the fixed 5% MVP factor for wood framing and wood sheathing/board materials, including complex layouts. The estimator may record a project note explaining unusual conditions, but the MVP does not calculate a variable waste range.
 - Round up to whole pieces and standard lengths: 8 ft, 10 ft, 12 ft, 14 ft, or 16 ft.
@@ -338,7 +339,7 @@ This will be a single-user desktop application. It will run on the estimator's c
 
 1. A 20 ft × 30 ft slab that is 4 in thick calculates to a base quantity of 200 ft³ and 7.41 yd³. With the 3% concrete waste factor, the final quantity displays as 206 ft³ and 7.63 yd³.
 2. A 30 ft wall with studs at 16 in on center calculates to 24 studs and 90 linear ft of plates.
-3. A 30 ft × 40 ft house with 9 ft walls and 4 × 8 ft sheets calculates to a base quantity of 40 sheets. With the 5% wood sheathing waste factor, it calculates to 42 final wall sheets.
+3. A 30 ft × 40 ft house with 9 ft walls and 4 × 8 ft sheets calculates wall area from the confirmed footprint and wall height, without asking the estimator for wall area; it yields a base quantity of 40 sheets. With the 5% wood sheathing waste factor, it calculates to 42 final wall sheets.
 4. A 30 ft × 40 ft footprint with 2 ft overhangs on all sides, a 6/12 roof pitch, and 4 × 8 ft sheets calculates to a base quantity of 53 sheets after rounding up. With the 5% wood sheathing waste factor, it calculates to 56 final roof sheets.
 5. The estimator can import a multi-page PDF and PNG/JPEG plan images; unsupported or corrupt inputs produce a clear error without losing the project.
 6. When a required measurement is missing or uncertain, the application asks for estimator clarification, does not invent a value, and prevents finalization until resolved or excluded.
@@ -419,6 +420,11 @@ For each validation case, record the inputs entered, the observed result, and th
 - Edit a confirmed measurement; the result becomes stale and the button remains **Recalculate**.
 - Open a different project with no saved estimate; expected button label: **Calculate**. Reopen a project with a saved estimate; expected label: **Recalculate**.
 
+**Wall sheathing inputs**
+
+- Select wall sheathing with confirmed footprint dimensions and wall height, but without a wall-area or sheet-area measurement.
+- Expected: when wall sheathing is the only selected type, the dialog does not ask for wall surface area or sheet coverage; the estimate derives total exterior wall area from perimeter × wall height and uses standard 4 × 8 ft sheets (32 ft²/sheet). A separate sheet-area measurement for roof sheathing does not change wall-sheathing quantities.
+
 **Table content sizing**
 
 - Populate the Review and Estimate tables with headers and cell content wider than the default column widths.
@@ -480,7 +486,7 @@ For each validation case, record the inputs entered, the observed result, and th
 - If the Copilot SDK cannot be imported by the active Python interpreter, show that interpreter and the exact command to install the application requirements for it; keep manual measurement entry usable.
 - If a Copilot response is malformed, unsupported, or does not contain validated US customary values, keep it unconfirmed and report a review-needed or extraction-failure state rather than silently changing confirmed inputs.
 - Let the estimator map candidate or manually entered dimensions to supported calculation dimensions, suggesting a role from clear measurement names. Candidate dimensions require explicit source verification before they can be used. Convert compatible US customary units to the calculation unit and reject incompatible units.
-- When calculating, let the estimator select any combination of concrete slab, wall framing, wall sheathing, and roof sheathing. Show confirmed dimensions already available and prompt for missing dimensions, including values such as wall height, stud spacing, roof pitch, or sheet area when absent from the plans. Save estimator-specified values as confirmed project measurements. Cancelling must not create or replace an estimate.
+- When calculating, let the estimator select any combination of concrete slab, wall framing, wall sheathing, and roof sheathing. Show confirmed dimensions already available and prompt for missing dimensions, including values such as wall height, stud spacing, roof pitch, or roof sheet coverage when absent from the plans. Calculate wall-sheathing area from the confirmed exterior wall lengths and wall height using standard 4 × 8 ft sheets; never request wall area from the estimator. Save estimator-specified values as confirmed project measurements. Cancelling must not create or replace an estimate.
 - After calculation, show actual quantities, assumptions, and source references for every selected type, save the estimate as a draft, and restore it when reopening the project. Editing or removing a confirmed dimension makes the estimate stale and prevents finalization or export until recalculation. Finalizing changes and persists the status without recalculating or replacing the estimate.
 
 ## Look and Feel

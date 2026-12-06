@@ -430,3 +430,10 @@
 
 **Summary of response:** Installed the dependencies from requirements.txt, verified the PySide6 and Copilot SDK imports, confirmed there are no broken requirements, and ran the test suite successfully.
 **Files changed:** prompt-logs/Lutin1245.md
+
+## 2026-12-05 17:44 (-07:00)
+**Prompt:**
+> make sure to use wall length and height to calculate wall sheething needed. Wall sheathing area should never be a user input
+
+**Summary of response:** Updated wall sheathing to derive exterior wall area from confirmed footprint dimensions and wall height, use standard 4 × 8 ft sheet coverage, and never request wall area or wall sheet coverage as user inputs. Kept roof sheet coverage as a separate input, updated specification and regression tests, and verified the test suite and Pylance diagnostics.
+**Files changed:** estimating_tool/estimates.py, tests/test_estimates.py, tests/test_app_interactions.py, spec.md, prompt-logs/Lutin1245.md

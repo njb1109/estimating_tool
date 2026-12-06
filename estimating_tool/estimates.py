@@ -9,6 +9,8 @@ ESTIMATE_TYPES = (
     "Roof sheathing",
 )
 
+DEFAULT_WALL_SHEATHING_SHEET_AREA_FT2: float = 32
+
 DIMENSION_DEFINITIONS = {
     "footprint_length_ft": ("Footprint length", "ft"),
     "footprint_width_ft": ("Footprint width", "ft"),
@@ -28,7 +30,6 @@ ESTIMATE_REQUIREMENTS = {
     "Wall framing": ("footprint_length_ft", "stud_spacing_in"),
     "Wall sheathing": (
         "footprint_length_ft", "footprint_width_ft", "wall_height_ft",
-        "sheet_area_ft2",
     ),
     "Roof sheathing": (
         "footprint_length_ft", "footprint_width_ft", "roof_overhang_ft",
@@ -224,8 +225,13 @@ def calculate_wall_framing(wall_length_ft, spacing_in, waste=0.05):
     }
 
 
-def calculate_wall_sheathing(length_ft, width_ft, wall_height_ft,
-                             sheet_area_ft2=32, waste=0.05):
+def calculate_wall_sheathing(
+    length_ft,
+    width_ft,
+    wall_height_ft,
+    sheet_area_ft2: float = DEFAULT_WALL_SHEATHING_SHEET_AREA_FT2,
+    waste=0.05,
+):
     perimeter = 2 * (length_ft + width_ft)
     area = perimeter * wall_height_ft
     base_sheets = math.ceil(area / sheet_area_ft2)
@@ -242,9 +248,14 @@ def calculate_wall_sheathing(length_ft, width_ft, wall_height_ft,
     }
 
 
-def calculate_roof_sheathing(length_ft, width_ft, overhang_ft,
-                             pitch_multiplier, sheet_area_ft2=32,
-                             waste=0.05):
+def calculate_roof_sheathing(
+    length_ft,
+    width_ft,
+    overhang_ft,
+    pitch_multiplier,
+    sheet_area_ft2: float = 32,
+    waste=0.05,
+):
     plan_area = (length_ft + 2 * overhang_ft) * (width_ft + 2 * overhang_ft)
     surface_area = round(plan_area * pitch_multiplier, 3)
     base_sheets = math.ceil(surface_area / sheet_area_ft2)
@@ -338,15 +349,14 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
         wall_height = _positive_measurement(
             measurements, "wall_height_ft", "wall height"
         )
-        sheet_area = _positive_measurement(
-            measurements, "sheet_area_ft2", "sheet area"
-        )
-        result = calculate_wall_sheathing(
-            length, width, wall_height, sheet_area
-        )
+        perimeter = 2 * (length + width)
+        wall_area = perimeter * wall_height
+        result = calculate_wall_sheathing(length, width, wall_height)
         assumptions = (
-            f"Building: {length:g} ft × {width:g} ft; wall height: "
-            f"{wall_height:g} ft; sheet area: {sheet_area:g} ft². "
+            f"Building: {length:g} ft × {width:g} ft; total exterior wall "
+            f"length: {perimeter:g} ft; wall height: {wall_height:g} ft; "
+            f"calculated wall area: {wall_area:g} ft²; standard sheet area: "
+            f"{DEFAULT_WALL_SHEATHING_SHEET_AREA_FT2} ft²/sheet. "
             f"{result['formula']}"
         )
         return [

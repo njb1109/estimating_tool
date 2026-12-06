@@ -118,10 +118,12 @@ def test_estimate_input_dialog_prompts_for_dimensions_missing_from_the_plan():
     dialog.checkboxes["Concrete slab"].setChecked(True)
     dialog.checkboxes["Wall sheathing"].setChecked(True)
     assert dialog.selected_types() == ["Concrete slab", "Wall sheathing"]
-    assert set(dialog.missing_fields) == {"wall_height_ft", "sheet_area_ft2"}
+    assert set(dialog.missing_fields) == {"wall_height_ft"}
     dialog.missing_fields["wall_height_ft"].setText("9")
-    dialog.missing_fields["sheet_area_ft2"].setText("32")
-    assert dialog.manual_dimensions() == {"wall_height_ft": 9, "sheet_area_ft2": 32}
+    assert dialog.manual_dimensions() == {"wall_height_ft": 9}
+    assert "sheet_area_ft2" not in dialog.missing_fields
+    dialog.checkboxes["Roof sheathing"].setChecked(True)
+    assert "sheet_area_ft2" in dialog.missing_fields
     dialog.close()
 
 
@@ -769,7 +771,7 @@ def test_calculate_prompts_for_and_saves_dimensions_missing_from_the_plan(
             return ["Wall sheathing"]
 
         def manual_dimensions(self):
-            return {"wall_height_ft": 9, "sheet_area_ft2": 32}
+            return {"wall_height_ft": 9}
 
     monkeypatch.setattr(
         interactive_app, "EstimateInputDialog", SelectedEstimateDialog
@@ -786,7 +788,7 @@ def test_calculate_prompts_for_and_saves_dimensions_missing_from_the_plan(
         for item in store.list_measurements(project_id)
     }
     assert saved["wall_height_ft"]["value"] == 9
-    assert saved["sheet_area_ft2"]["value"] == 32
+    assert "sheet_area_ft2" not in saved
     assert saved["wall_height_ft"]["source_page"] == "Estimator input"
     assert "Estimator specified" in window.estimate_table.item(0, 6).text()
     window.close()

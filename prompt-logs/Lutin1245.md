@@ -505,3 +505,27 @@
 **Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, tests/test_estimates.py, tests/test_app_interactions.py, spec.md
 
 
+## 2026-12-07 11:46
+**Prompt:**
+• 0/12 (0.0°): 1.000
+• 1/12 (4.8°): 1.003
+• 2/12 (9.5°): 1.014
+• 3/12 (14.0°): 1.031
+• 4/12 (18.4°): 1.054
+• 5/12 (22.6°): 1.083
+• 6/12 (26.6°): 1.118
+• 7/12 (30.3°): 1.158
+• 8/12 (33.7°): 1.202
+• 9/12 (36.9°): 1.250
+• 10/12 (39.8°): 1.302
+• 11/12 (42.5°): 1.357
+• 12/12 (45.0°): 1.414
+• 14/12 (49.4°): 1.537
+• 16/12 (53.1°): 1.667
+• 18/12 (56.3°): 1.803
+
+add all of these roof pitches and corrisponding multipliers to the calculations as options
+**Summary of response:** Added all supplied roof pitches as selector options with matching calculation multipliers, included pitch/multiplier labels in the estimate trace, and require explicit selection when pitch is missing. Updated the specification and tests.
+**Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, tests/test_estimates.py, tests/test_app_interactions.py, spec.md
+
+

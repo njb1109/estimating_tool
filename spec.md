@@ -299,6 +299,8 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
 • 16/12 (53.1°): 1.667
 • 18/12 (56.3°): 1.803
 
+The roof-sheathing calculation dialog offers each listed pitch and uses its corresponding multiplier.
+
 **Example:** A 30 ft × 40 ft footprint with 2 ft overhangs on all sides and a 6/12 pitch:
 
 - Plan area = 34 × 44 = 1,496 ft².
@@ -434,6 +436,8 @@ For each validation case, record the inputs entered, the observed result, and th
 - Expected formula trace: plan dimensions = 34 ft × 44 ft; plan area = 1,496 ft²; surface area = `1,496 ft² × 1.118` = 1,672.53 ft²; base sheets = `ceil(1,672.53 ft² ÷ 32 ft²/sheet)`; final sheets = `ceil(53 sheets × 1.05)`.
 
 ### Property checks
+
+- The roof-pitch selector offers 0/12 through 12/12, plus 14/12, 16/12, and 18/12, with the specified degree and multiplier labels. Calculations use the matching listed multiplier and require an explicit selection when the pitch is not already confirmed.
 
 - Every completed calculation returns a base quantity, waste factor, final quantity, unit, and formula, and every displayed quantity includes its unit label.
 - Increasing a confirmed positive dimension or waste factor never decreases the corresponding nonnegative final quantity.

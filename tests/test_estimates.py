@@ -2,6 +2,7 @@ import pytest
 
 from estimating_tool.estimates import (
     NOMINAL_2X_FRAMING_SIZES,
+    ROOF_PITCH_OPTIONS,
     calculate_slab,
     calculate_wall_framing,
     calculate_wall_sheathing,
@@ -65,6 +66,23 @@ def test_roof_sheathing_acceptance_case():
     assert result["surface_area"] == 1672.528
     assert result["base_quantity"] == 53
     assert result["final_quantity"] == 56
+
+
+@pytest.mark.parametrize(("rise", "degrees", "multiplier"), ROOF_PITCH_OPTIONS)
+def test_roof_pitch_options_use_the_corresponding_multiplier(
+    rise, degrees, multiplier
+):
+    estimate = calculate_selected_estimate(
+        "Roof sheathing",
+        {
+            "footprint_length_ft": 30,
+            "footprint_width_ft": 40,
+            "roof_overhang_ft": 2,
+            "pitch_rise_in": rise,
+        },
+    )[0]
+
+    assert f"pitch multiplier: {multiplier:.3f}" in estimate["assumptions"]
 
 
 def test_selected_estimate_uses_requested_type_and_dimensions():

@@ -22,6 +22,7 @@ from estimating_tool.estimates import (
     DIMENSION_DEFINITIONS,
     ESTIMATE_REQUIREMENTS,
     ESTIMATE_TYPES,
+    ROOF_PITCH_OPTIONS,
     canonicalize_dimensions,
     calculate_selected_estimates,
     missing_estimate_dimensions,
@@ -316,7 +317,10 @@ class EstimateInputDialog(QDialog):
     def _update_missing_dimensions(self):
         for key, field in self.missing_fields.items():
             if isinstance(field, QComboBox):
-                self.manual_values[key] = float(field.currentData())
+                current_data = field.currentData()
+                self.manual_values[key] = (
+                    "" if current_data is None else float(current_data)
+                )
             else:
                 self.manual_values[key] = field.text()
         while self.missing_form.rowCount():
@@ -364,6 +368,19 @@ class EstimateInputDialog(QDialog):
                 field = QComboBox()
                 for size in (4, 6, 8, 10, 12, 14, 16):
                     field.addItem(f"{size:g} in", size)
+            elif key == "pitch_rise_in":
+                field = QComboBox()
+                field.addItem("Select roof pitch", None)
+                for rise, degrees, multiplier in ROOF_PITCH_OPTIONS:
+                    field.addItem(
+                        f"{rise}/12 ({degrees:.1f}°) — {multiplier:.3f}",
+                        rise,
+                    )
+                previous_value = self.manual_values.get(key)
+                if previous_value != "":
+                    previous_index = field.findData(previous_value)
+                    if previous_index >= 0:
+                        field.setCurrentIndex(previous_index)
             else:
                 field = QLineEdit(self.manual_values.get(key, ""))
                 field.setPlaceholderText("Enter value")
@@ -376,7 +393,10 @@ class EstimateInputDialog(QDialog):
         for key, field in self.missing_fields.items():
             label, unit = DIMENSION_DEFINITIONS[key]
             if isinstance(field, QComboBox):
-                value = float(field.currentData())
+                selected_value = field.currentData()
+                if selected_value is None:
+                    raise ValueError(f"Select {label.lower()}.")
+                value = float(selected_value)
             else:
                 text = field.text().strip()
                 if not text:

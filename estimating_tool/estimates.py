@@ -35,6 +35,29 @@ NOMINAL_2X_FRAMING_SIZES = {
     "2x16": (2, 16),
 }
 
+ROOF_PITCH_OPTIONS = (
+    (0, 0.0, 1.000),
+    (1, 4.8, 1.003),
+    (2, 9.5, 1.014),
+    (3, 14.0, 1.031),
+    (4, 18.4, 1.054),
+    (5, 22.6, 1.083),
+    (6, 26.6, 1.118),
+    (7, 30.3, 1.158),
+    (8, 33.7, 1.202),
+    (9, 36.9, 1.250),
+    (10, 39.8, 1.302),
+    (11, 42.5, 1.357),
+    (12, 45.0, 1.414),
+    (14, 49.4, 1.537),
+    (16, 53.1, 1.667),
+    (18, 56.3, 1.803),
+)
+ROOF_PITCH_MULTIPLIERS = {
+    rise: multiplier
+    for rise, _degrees, multiplier in ROOF_PITCH_OPTIONS
+}
+
 ESTIMATE_REQUIREMENTS = {
     "Concrete slab": (
         "footprint_length_ft", "footprint_width_ft", "slab_thickness_in",
@@ -452,13 +475,17 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
         pitch_rise = _positive_measurement(
             measurements, "pitch_rise_in", "roof pitch rise", allow_zero=True
         )
-        pitch_multiplier = round(math.sqrt(1 + (pitch_rise / 12) ** 2), 3)
+        pitch_multiplier = ROOF_PITCH_MULTIPLIERS.get(
+            pitch_rise,
+            round(math.sqrt(1 + (pitch_rise / 12) ** 2), 3),
+        )
         result = calculate_roof_sheathing(
             length, width, overhang, pitch_multiplier
         )
         assumptions = (
             f"Building: {length:g} ft × {width:g} ft; overhang: {overhang:g} ft "
-            f"on each side; pitch: {pitch_rise:g}/12; calculated roof area: "
+            f"on each side; pitch: {pitch_rise:g}/12; "
+            f"pitch multiplier: {pitch_multiplier:.3f}; calculated roof area: "
             f"{result['surface_area']:g} ft²; standard sheet area: "
             f"{DEFAULT_SHEATHING_SHEET_AREA_FT2} ft²/sheet. "
             f"{result['formula']}"

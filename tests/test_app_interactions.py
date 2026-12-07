@@ -364,6 +364,30 @@ def test_wall_framing_dialog_requires_confirmed_lumber_dimensions():
     dialog.close()
 
 
+def test_roof_pitch_selector_offers_all_options_and_requires_selection():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.EstimateInputDialog(
+        {
+            "footprint_length_ft": 30,
+            "footprint_width_ft": 40,
+            "roof_overhang_ft": 2,
+        }
+    )
+    dialog.checkboxes["Roof sheathing"].setChecked(True)
+    pitch_field = dialog.missing_fields["pitch_rise_in"]
+    assert pitch_field.count() == 17
+    assert pitch_field.itemText(0) == "Select roof pitch"
+    with pytest.raises(ValueError, match="Select roof pitch"):
+        dialog.manual_dimensions()
+
+    pitch_field.setCurrentIndex(pitch_field.findData(18))
+    assert dialog.manual_dimensions()["pitch_rise_in"] == 18
+    assert "18/12 (56.3°) — 1.803" in [
+        pitch_field.itemText(index) for index in range(pitch_field.count())
+    ]
+    dialog.close()
+
+
 def test_shell_starts_on_projects_and_can_navigate():
     app = QApplication.instance() or QApplication([])
     window = EstimatingApp()

@@ -489,3 +489,11 @@
 **Files changed:** estimating_tool/estimates.py, tests/test_estimates.py, spec.md
 
 
+## 2026-12-07 11:38
+**Prompt:**
+> Check to see what dimension of wood should be used. If not given add a review question to ask the user what dimension of wood is used
+
+**Summary of response:** Checked the specification and implementation; lumber size was not available as a confirmed input. Added nominal lumber thickness and width as required wall-framing dimensions, with review-dialog selectors and missing-input blocking, and updated AI extraction guidance, tests, and the specification.
+**Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, estimating_tool/plan_analysis.py, tests/test_estimates.py, tests/test_app_interactions.py, spec.md
+
+

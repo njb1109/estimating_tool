@@ -329,12 +329,35 @@ def test_copilot_consent_page_list_can_be_scrolled():
 def test_wall_framing_dialog_reuses_confirmed_footprint_length():
     app = QApplication.instance() or QApplication([])
     dialog = interactive_app.EstimateInputDialog(
-        {"footprint_length_ft": 30, "stud_spacing_in": 16}
+        {
+            "footprint_length_ft": 30,
+            "stud_spacing_in": 16,
+            "framing_lumber_thickness_in": 2,
+            "framing_lumber_width_in": 4,
+        }
     )
 
     assert "Wall framing — ready" in dialog.checkboxes["Wall framing"].text()
     dialog.checkboxes["Wall framing"].setChecked(True)
     assert dialog.missing_fields == {}
+    dialog.close()
+
+
+def test_wall_framing_dialog_requires_confirmed_lumber_dimensions():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.EstimateInputDialog(
+        {"footprint_length_ft": 30, "stud_spacing_in": 16}
+    )
+
+    dialog.checkboxes["Wall framing"].setChecked(True)
+    assert set(dialog.missing_fields) == {
+        "framing_lumber_thickness_in",
+        "framing_lumber_width_in",
+    }
+    assert dialog.manual_dimensions() == {
+        "framing_lumber_thickness_in": 2.0,
+        "framing_lumber_width_in": 4.0,
+    }
     dialog.close()
 
 
@@ -706,6 +729,18 @@ def test_calculate_generates_selected_estimate_and_finalize_persists_it(
         ("slab_thickness_in", "Slab thickness", 4, "in"),
         ("wall_length_ft", "Wall length", 30, "ft"),
         ("stud_spacing_in", "Stud spacing", 16, "in"),
+        (
+            "framing_lumber_thickness_in",
+            "Nominal framing lumber thickness",
+            2,
+            "in",
+        ),
+        (
+            "framing_lumber_width_in",
+            "Nominal framing lumber width",
+            4,
+            "in",
+        ),
     ):
         store.save_measurement(
             project_id, name, value, unit, "plan.pdf — page 1",

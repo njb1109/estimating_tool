@@ -17,6 +17,8 @@ DIMENSION_DEFINITIONS = {
     "slab_thickness_in": ("Slab thickness", "in"),
     "wall_length_ft": ("Wall length (legacy)", "ft"),
     "stud_spacing_in": ("Stud spacing", "in"),
+    "framing_lumber_thickness_in": ("Nominal framing lumber thickness", "in"),
+    "framing_lumber_width_in": ("Nominal framing lumber width", "in"),
     "wall_height_ft": ("Wall height", "ft"),
     "roof_overhang_ft": ("Roof overhang on each side", "ft"),
     "pitch_rise_in": ("Roof pitch rise per 12 in run", "in"),
@@ -27,7 +29,10 @@ ESTIMATE_REQUIREMENTS = {
     "Concrete slab": (
         "footprint_length_ft", "footprint_width_ft", "slab_thickness_in",
     ),
-    "Wall framing": ("footprint_length_ft", "stud_spacing_in"),
+    "Wall framing": (
+        "footprint_length_ft", "stud_spacing_in",
+        "framing_lumber_thickness_in", "framing_lumber_width_in",
+    ),
     "Wall sheathing": (
         "footprint_length_ft", "footprint_width_ft", "wall_height_ft",
     ),
@@ -41,6 +46,10 @@ ESTIMATE_REQUIREMENTS = {
 def suggest_dimension_key(name):
     normalized = re.sub(r"[^a-z0-9]+", " ", str(name).lower()).strip()
     words = set(normalized.split())
+    if "lumber thickness" in normalized or "nominal thickness" in normalized:
+        return "framing_lumber_thickness_in"
+    if "lumber width" in normalized or "nominal width" in normalized:
+        return "framing_lumber_width_in"
     if "stud spacing" in normalized or "on center" in normalized:
         return "stud_spacing_in"
     if any(term in normalized for term in (
@@ -212,11 +221,26 @@ def calculate_slab(length_ft, width_ft, thickness_in, waste=0.03):
     }
 
 
-def calculate_wall_framing(wall_length_ft, spacing_in, waste=0.05):
+def calculate_wall_framing(
+    wall_length_ft,
+    spacing_in,
+    lumber_thickness_in,
+    lumber_width_in,
+    stud_length_ft=8,
+    waste=0.05,
+):
+    if lumber_thickness_in <= 0 or lumber_width_in <= 0:
+        raise ValueError("Nominal lumber thickness and width must be greater than zero.")
+    if stud_length_ft <= 0:
+        raise ValueError("Stud length must be greater than zero.")
     base_studs = math.ceil((wall_length_ft * 12 / spacing_in) + 1)
     plate_length = 3 * wall_length_ft
-    base_studs_board_feet = base_studs * (2 * 4 * 8) / 12
-    base_plates_board_feet = plate_length * (2 * 4) / 12
+    base_studs_board_feet = (
+        base_studs * lumber_thickness_in * lumber_width_in * stud_length_ft / 12
+    )
+    base_plates_board_feet = (
+        plate_length * lumber_thickness_in * lumber_width_in / 12
+    )
     return {
         "base_studs": base_studs,
         "base_plates": plate_length,
@@ -227,7 +251,11 @@ def calculate_wall_framing(wall_length_ft, spacing_in, waste=0.05):
         "final_plates": plate_length * (1 + waste),
         "final_studs_board_feet": base_studs_board_feet * (1 + waste),
         "final_plates_board_feet": base_plates_board_feet * (1 + waste),
-        "formula": "ceil((wall length ft × 12 in/ft ÷ spacing in) + 1); plates = 3 × wall length ft; board feet = (nominal 2 in × 4 in × length) ÷ 12; studs use 8 ft",
+        "formula": (
+            "ceil((wall length ft × 12 in/ft ÷ spacing in) + 1); "
+            "plates = 3 × wall length ft; "
+            "board feet = (nominal thickness in × nominal width in × length ft) ÷ 12"
+        ),
     }
 
 
@@ -317,9 +345,26 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
         spacing = _positive_measurement(
             measurements, "stud_spacing_in", "stud spacing"
         )
-        result = calculate_wall_framing(length, spacing)
+        lumber_thickness = _positive_measurement(
+            measurements,
+            "framing_lumber_thickness_in",
+            "nominal framing lumber thickness",
+        )
+        lumber_width = _positive_measurement(
+            measurements,
+            "framing_lumber_width_in",
+            "nominal framing lumber width",
+        )
+        result = calculate_wall_framing(
+            length,
+            spacing,
+            lumber_thickness,
+            lumber_width,
+        )
         assumptions = (
             f"Wall length: {length:g} ft; stud spacing: {spacing:g} in on center. "
+            f"Nominal lumber size: {lumber_thickness:g} × {lumber_width:g} in; "
+            "stud length: 8 ft. "
             f"{result['formula']}"
         )
         return [

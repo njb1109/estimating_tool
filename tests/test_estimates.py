@@ -22,7 +22,7 @@ def test_concrete_slab_acceptance_case():
 
 
 def test_wood_wall_acceptance_case():
-    result = calculate_wall_framing(30, 16, 0.05)
+    result = calculate_wall_framing(30, 16, 2, 4, waste=0.05)
     assert result["base_studs"] == 24
     assert result["base_plates"] == 90
     assert result["final_studs"] == 26
@@ -57,7 +57,12 @@ def test_selected_estimate_uses_requested_type_and_dimensions():
     )
     framing = calculate_selected_estimate(
         "Wall framing",
-        {"wall_length_ft": 30, "stud_spacing_in": 16},
+        {
+            "wall_length_ft": 30,
+            "stud_spacing_in": 16,
+            "framing_lumber_thickness_in": 2,
+            "framing_lumber_width_in": 4,
+        },
     )
     wall_sheathing = calculate_selected_estimate(
         "Wall sheathing",
@@ -132,25 +137,42 @@ def test_dimension_name_recognition_maps_exterior_wall_length_to_footprint_lengt
 
 
 def test_wall_framing_uses_footprint_length_and_accepts_legacy_width():
+    lumber = {
+        "framing_lumber_thickness_in": 2,
+        "framing_lumber_width_in": 4,
+    }
     framing = calculate_selected_estimate(
         "Wall framing",
         {
             "footprint_length_ft": 20,
             "footprint_width_ft": 30,
             "stud_spacing_in": 16,
+            **lumber,
         },
     )
     legacy_framing = calculate_selected_estimate(
         "Wall framing",
-        {"footprint_width_ft": 30, "stud_spacing_in": 16},
+        {"footprint_width_ft": 30, "stud_spacing_in": 16, **lumber},
     )
 
     assert framing[0]["base_quantity"] == "85.33"
     assert legacy_framing[0]["base_quantity"] == "128"
     assert missing_estimate_dimensions(
         "Wall framing",
-        {"footprint_width_ft": 30, "stud_spacing_in": 16},
+        {
+            "footprint_width_ft": 30,
+            "stud_spacing_in": 16,
+            "framing_lumber_thickness_in": 2,
+            "framing_lumber_width_in": 4,
+        },
     ) == []
+    assert missing_estimate_dimensions(
+        "Wall framing",
+        {"footprint_width_ft": 30, "stud_spacing_in": 16},
+    ) == [
+        "Nominal framing lumber thickness",
+        "Nominal framing lumber width",
+    ]
 
 
 def test_wall_sheathing_does_not_require_wall_area_or_sheet_area_input():
@@ -221,6 +243,8 @@ def test_multiple_estimate_types_reuse_confirmed_dimensions_and_sources():
         "slab_thickness_in": 4,
         "wall_length_ft": 30,
         "stud_spacing_in": 16,
+        "framing_lumber_thickness_in": 2,
+        "framing_lumber_width_in": 4,
     }
     items = calculate_selected_estimates(
         ["Concrete slab", "Wall framing"],
@@ -231,6 +255,8 @@ def test_multiple_estimate_types_reuse_confirmed_dimensions_and_sources():
             "slab_thickness_in": "plan.pdf — page 2",
             "wall_length_ft": "plan.pdf — page 3",
             "stud_spacing_in": "plan.pdf — page 3",
+            "framing_lumber_thickness_in": "Manual input",
+            "framing_lumber_width_in": "Manual input",
         },
     )
 
@@ -240,7 +266,7 @@ def test_multiple_estimate_types_reuse_confirmed_dimensions_and_sources():
         "plan.pdf — page 1; plan.pdf — page 2"
     )
     assert items[1]["source_page"] == (
-        "plan.pdf — page 1; plan.pdf — page 3"
+        "plan.pdf — page 1; plan.pdf — page 3; Manual input"
     )
     assert items[1]["base_quantity"] == "85.33"
     assert items[1]["final_quantity"] == "89.6"

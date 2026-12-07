@@ -315,7 +315,10 @@ class EstimateInputDialog(QDialog):
 
     def _update_missing_dimensions(self):
         for key, field in self.missing_fields.items():
-            self.manual_values[key] = field.text()
+            if isinstance(field, QComboBox):
+                self.manual_values[key] = float(field.currentData())
+            else:
+                self.manual_values[key] = field.text()
         while self.missing_form.rowCount():
             self.missing_form.removeRow(0)
 
@@ -353,20 +356,32 @@ class EstimateInputDialog(QDialog):
         )
         for key in missing_keys:
             label, unit = DIMENSION_DEFINITIONS[key]
-            field = QLineEdit(self.manual_values.get(key, ""))
-            field.setPlaceholderText("Enter value")
-            field.setValidator(QDoubleValidator(0.0, 10000000.0, 6, field))
+            if key == "framing_lumber_thickness_in":
+                field = QComboBox()
+                for size in (2, 2.5, 3, 4):
+                    field.addItem(f"{size:g} in", size)
+            elif key == "framing_lumber_width_in":
+                field = QComboBox()
+                for size in (4, 6, 8, 10, 12):
+                    field.addItem(f"{size:g} in", size)
+            else:
+                field = QLineEdit(self.manual_values.get(key, ""))
+                field.setPlaceholderText("Enter value")
+                field.setValidator(QDoubleValidator(0.0, 10000000.0, 6, field))
             self.missing_fields[key] = field
             self.missing_form.addRow(f"{label} ({unit})", field)
 
     def manual_dimensions(self):
         dimensions = {}
         for key, field in self.missing_fields.items():
-            text = field.text().strip()
             label, unit = DIMENSION_DEFINITIONS[key]
-            if not text:
-                raise ValueError(f"Enter {label.lower()} ({unit}).")
-            value, _unit = normalize_dimension_value(text, unit, key)
+            if isinstance(field, QComboBox):
+                value = float(field.currentData())
+            else:
+                text = field.text().strip()
+                if not text:
+                    raise ValueError(f"Enter {label.lower()} ({unit}).")
+                value, _unit = normalize_dimension_value(text, unit, key)
             if value == 0 and key not in {
                 "roof_overhang_ft", "pitch_rise_in",
             }:

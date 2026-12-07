@@ -215,13 +215,19 @@ def calculate_slab(length_ft, width_ft, thickness_in, waste=0.03):
 def calculate_wall_framing(wall_length_ft, spacing_in, waste=0.05):
     base_studs = math.ceil((wall_length_ft * 12 / spacing_in) + 1)
     plate_length = 3 * wall_length_ft
+    base_studs_board_feet = base_studs * (2 * 4 * 8) / 12
+    base_plates_board_feet = plate_length * (2 * 4) / 12
     return {
         "base_studs": base_studs,
         "base_plates": plate_length,
+        "base_studs_board_feet": base_studs_board_feet,
+        "base_plates_board_feet": base_plates_board_feet,
         "waste_factor": waste,
         "final_studs": math.ceil(base_studs * (1 + waste)),
         "final_plates": plate_length * (1 + waste),
-        "formula": "ceil((wall length ft × 12 in/ft ÷ spacing in) + 1); plates = 3 × wall length ft",
+        "final_studs_board_feet": base_studs_board_feet * (1 + waste),
+        "final_plates_board_feet": base_plates_board_feet * (1 + waste),
+        "formula": "ceil((wall length ft × 12 in/ft ÷ spacing in) + 1); plates = 3 × wall length ft; board feet = (nominal 2 in × 4 in × length) ÷ 12; studs use 8 ft",
     }
 
 
@@ -320,20 +326,20 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
             _estimate_item(
                 "Wood framing",
                 "Studs",
-                result["base_studs"],
+                f"{result['base_studs_board_feet']:.2f}".rstrip("0").rstrip("."),
                 result["waste_factor"],
-                result["final_studs"],
-                "studs",
+                f"{result['final_studs_board_feet']:.2f}".rstrip("0").rstrip("."),
+                "board feet",
                 assumptions,
                 source_page,
             ),
             _estimate_item(
                 "Wood framing",
                 "Plates",
-                f"{result['base_plates']:.2f}".rstrip("0").rstrip("."),
+                f"{result['base_plates_board_feet']:.2f}".rstrip("0").rstrip("."),
                 result["waste_factor"],
-                f"{result['final_plates']:.2f}".rstrip("0").rstrip("."),
-                "linear ft",
+                f"{result['final_plates_board_feet']:.2f}".rstrip("0").rstrip("."),
+                "board feet",
                 assumptions,
                 source_page,
             ),

@@ -27,6 +27,10 @@ def test_wood_wall_acceptance_case():
     assert result["base_plates"] == 90
     assert result["final_studs"] == 26
     assert result["final_plates"] == 94.5
+    assert result["base_studs_board_feet"] == 128
+    assert result["base_plates_board_feet"] == 60
+    assert result["final_studs_board_feet"] == 134.4
+    assert result["final_plates_board_feet"] == 63
 
 
 def test_wall_sheathing_acceptance_case():
@@ -75,8 +79,12 @@ def test_selected_estimate_uses_requested_type_and_dimensions():
 
     assert slab[0]["final_quantity"] == "206 ft³ / 7.63 yd³"
     assert [item["item"] for item in framing] == ["Studs", "Plates"]
-    assert framing[0]["base_quantity"] == "24"
-    assert framing[0]["final_quantity"] == "26"
+    assert framing[0]["base_quantity"] == "128"
+    assert framing[0]["final_quantity"] == "134.4"
+    assert framing[0]["unit"] == "board feet"
+    assert framing[1]["base_quantity"] == "60"
+    assert framing[1]["final_quantity"] == "63"
+    assert framing[1]["unit"] == "board feet"
     assert wall_sheathing[0]["base_quantity"] == "40"
     assert wall_sheathing[0]["final_quantity"] == "42"
     assert "area = perimeter × 9 ft" in wall_sheathing[0]["assumptions"]
@@ -137,8 +145,8 @@ def test_wall_framing_uses_footprint_length_and_accepts_legacy_width():
         {"footprint_width_ft": 30, "stud_spacing_in": 16},
     )
 
-    assert framing[0]["base_quantity"] == "16"
-    assert legacy_framing[0]["base_quantity"] == "24"
+    assert framing[0]["base_quantity"] == "85.33"
+    assert legacy_framing[0]["base_quantity"] == "128"
     assert missing_estimate_dimensions(
         "Wall framing",
         {"footprint_width_ft": 30, "stud_spacing_in": 16},
@@ -234,5 +242,5 @@ def test_multiple_estimate_types_reuse_confirmed_dimensions_and_sources():
     assert items[1]["source_page"] == (
         "plan.pdf — page 1; plan.pdf — page 3"
     )
-    assert items[1]["base_quantity"] == "16"
-    assert items[1]["final_quantity"] == "17"
+    assert items[1]["base_quantity"] == "85.33"
+    assert items[1]["final_quantity"] == "89.6"

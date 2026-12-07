@@ -265,12 +265,24 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
 - Include overhangs by adding them to the plan dimensions before multiplying.
 - Gable roof: two planes, each (rafter length × building length). Hip roofs use the same area calculation on a plan basis, but expect more waste from angled cuts.
 
-| Pitch | Multiplier |
-| --- | --- |
-| 4/12 | 1.054 |
-| 6/12 | 1.118 |
-| 8/12 | 1.202 |
-| 12/12 | 1.414 |
+| Pitch | Degree | Multiplier |
+| --- | --- | --- |
+• 0/12 (0.0°): 1.000
+• 1/12 (4.8°): 1.003
+• 2/12 (9.5°): 1.014
+• 3/12 (14.0°): 1.031
+• 4/12 (18.4°): 1.054
+• 5/12 (22.6°): 1.083
+• 6/12 (26.6°): 1.118
+• 7/12 (30.3°): 1.158
+• 8/12 (33.7°): 1.202
+• 9/12 (36.9°): 1.250
+• 10/12 (39.8°): 1.302
+• 11/12 (42.5°): 1.357
+• 12/12 (45.0°): 1.414
+• 14/12 (49.4°): 1.537
+• 16/12 (53.1°): 1.667
+• 18/12 (56.3°): 1.803
 
 **Example:** A 30 ft × 40 ft footprint with 2 ft overhangs on all sides and a 6/12 pitch:
 
@@ -385,6 +397,8 @@ For each validation case, record the inputs entered, the observed result, and th
 - In this case, “plates” means the horizontal wall members: one bottom plate plus two top plates. The quantity includes all three plate runs along the 30 ft wall; it does not include studs, headers, or opening framing.
 - Expected base output: 24 pieces of studs and 90 linear ft of plates.
 - Expected final order quantities (output): 26 pieces of studs and 94.50 linear ft of plates.
+- Nominal 2 × 4 lumber output: 128 board feet of studs and 60 board feet of plates.
+- Final nominal 2 × 4 lumber output after 5% waste: 134.40 board feet of studs and 63 board feet of plates.
 - Expected formula trace: `ceil((30 ft × 12 in/ft ÷ 16 in) + 1)` for studs and `3 × 30 ft` for plates; apply 5% waste once after the base quantity calculation.
 
 **Case C — wall sheathing**

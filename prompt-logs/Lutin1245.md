@@ -481,3 +481,11 @@
 **Files changed:** none
 
 
+## 2026-12-07 11:31
+**Prompt:**
+> wood framing output should given as board feet
+
+**Summary of response:** Updated wall-framing estimate output to show nominal 2 x 4 lumber quantities in board feet for studs and plates, while preserving piece and linear-foot calculation traces. Added focused unit and estimate tests and updated the specification case.
+**Files changed:** estimating_tool/estimates.py, tests/test_estimates.py, spec.md
+
+

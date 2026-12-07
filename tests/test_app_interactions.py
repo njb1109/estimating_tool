@@ -721,8 +721,8 @@ def test_calculate_generates_selected_estimate_and_finalize_persists_it(
     assert window.estimate_table.item(0, 6).text() == "plan.pdf — page 1"
     assert window.estimate_table.item(1, 0).text() == "Wood framing"
     assert window.estimate_table.item(1, 1).text() == "Studs"
-    assert window.estimate_table.item(1, 2).text() == "16"
-    assert window.estimate_table.item(1, 4).text() == "17"
+    assert window.estimate_table.item(1, 2).text() == "85.33"
+    assert window.estimate_table.item(1, 4).text() == "89.6"
     assert window.estimate_table.item(0, 8).text() == "Draft"
     assert store.get_estimate(project_id)["status"] == "draft"
 

@@ -529,3 +529,11 @@ add all of these roof pitches and corrisponding multipliers to the calculations 
 **Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, tests/test_estimates.py, tests/test_app_interactions.py, spec.md
 
 
+## 2026-12-07 11:53
+**Prompt:**
+> Make the assumtion that studs are 92-5/8" precut
+
+**Summary of response:** Changed wall-framing board-foot calculations to use 92⅝-inch precut studs, updated formula traces and expected quantities, and documented the assumption.
+**Files changed:** estimating_tool/estimates.py, tests/test_estimates.py, tests/test_app_interactions.py, spec.md
+
+

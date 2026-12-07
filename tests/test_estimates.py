@@ -2,6 +2,7 @@ import pytest
 
 from estimating_tool.estimates import (
     NOMINAL_2X_FRAMING_SIZES,
+    PRECUT_STUD_LENGTH_IN,
     ROOF_PITCH_OPTIONS,
     calculate_slab,
     calculate_wall_framing,
@@ -29,9 +30,9 @@ def test_wood_wall_acceptance_case():
     assert result["base_plates"] == 90
     assert result["final_studs"] == 26
     assert result["final_plates"] == 94.5
-    assert result["base_studs_board_feet"] == 128
+    assert result["base_studs_board_feet"] == 123.5
     assert result["base_plates_board_feet"] == 60
-    assert result["final_studs_board_feet"] == 134.4
+    assert result["final_studs_board_feet"] == 129.675
     assert result["final_plates_board_feet"] == 63
 
 
@@ -51,7 +52,9 @@ def test_nominal_2x_board_foot_formulas(nominal_size, width):
     thickness, expected_width = NOMINAL_2X_FRAMING_SIZES[nominal_size]
     assert expected_width == width
     result = calculate_wall_framing(30, 16, thickness, width, waste=0.05)
-    assert result["base_studs_board_feet"] == pytest.approx(24 * 2 * width * 8 / 12)
+    assert result["base_studs_board_feet"] == pytest.approx(
+        24 * 2 * width * PRECUT_STUD_LENGTH_IN / 144
+    )
     assert result["base_plates_board_feet"] == pytest.approx(90 * 2 * width / 12)
 
 
@@ -123,8 +126,8 @@ def test_selected_estimate_uses_requested_type_and_dimensions():
 
     assert slab[0]["final_quantity"] == "206 ft³ / 7.63 yd³"
     assert [item["item"] for item in framing] == ["Studs", "Plates"]
-    assert framing[0]["base_quantity"] == "128"
-    assert framing[0]["final_quantity"] == "134.4"
+    assert framing[0]["base_quantity"] == "123.5"
+    assert framing[0]["final_quantity"] == "129.68"
     assert framing[0]["unit"] == "board feet"
     assert framing[1]["base_quantity"] == "60"
     assert framing[1]["final_quantity"] == "63"
@@ -194,8 +197,8 @@ def test_wall_framing_uses_footprint_length_and_accepts_legacy_width():
         {"footprint_width_ft": 30, "stud_spacing_in": 16, **lumber},
     )
 
-    assert framing[0]["base_quantity"] == "85.33"
-    assert legacy_framing[0]["base_quantity"] == "128"
+    assert framing[0]["base_quantity"] == "82.33"
+    assert legacy_framing[0]["base_quantity"] == "123.5"
     assert missing_estimate_dimensions(
         "Wall framing",
         {
@@ -307,5 +310,5 @@ def test_multiple_estimate_types_reuse_confirmed_dimensions_and_sources():
     assert items[1]["source_page"] == (
         "plan.pdf — page 1; plan.pdf — page 3; Manual input"
     )
-    assert items[1]["base_quantity"] == "85.33"
-    assert items[1]["final_quantity"] == "89.6"
+    assert items[1]["base_quantity"] == "82.33"
+    assert items[1]["final_quantity"] == "86.45"

@@ -107,6 +107,7 @@ Lumber is priced per board foot or per piece/linear foot, so counting pieces may
 - At 16 in on center: studs ≈ (L × 0.75) + 1.
 - At 24 in on center: studs ≈ (L × 0.5) + 1.
 - Require confirmed nominal lumber thickness and width before board-feet calculations. Ask the estimator to choose the framing size from the plan or project specifications; do not assume a size.
+- Assume studs are 92⅝ in precut. Calculate stud board feet as `(nominal thickness in × nominal width in × 92.625 in) ÷ 144`; do not use an 8 ft stud length.
 - Add extras for each corner (+2), each T-intersection (+1 to 2), and each door or window opening.
 - Plates: doubled top plate plus bottom plate = 3 × wall length in linear feet.
 
@@ -414,8 +415,8 @@ For each validation case, record the inputs entered, the observed result, and th
 - In this case, “plates” means the horizontal wall members: one bottom plate plus two top plates. The quantity includes all three plate runs along the 30 ft wall; it does not include studs, headers, or opening framing.
 - Expected base output: 24 pieces of studs and 90 linear ft of plates.
 - Expected final order quantities (output): 26 pieces of studs and 94.50 linear ft of plates.
-- Nominal 2 × 4 lumber output: 128 board feet of studs and 60 board feet of plates.
-- Final nominal 2 × 4 lumber output after 5% waste: 134.40 board feet of studs and 63 board feet of plates.
+- Nominal 2 × 4 lumber output using 92⅝ in precut studs: 123.50 board feet of studs and 60 board feet of plates.
+- Final nominal 2 × 4 lumber output after 5% waste: 129.68 board feet of studs and 63 board feet of plates.
 - The 2 × 4 size is used only after it is confirmed in Review or selected in the calculation dialog. Missing lumber dimensions block the framing calculation.
 - Expected formula trace: `ceil((30 ft × 12 in/ft ÷ 16 in) + 1)` for studs and `3 × 30 ft` for plates; apply 5% waste once after the base quantity calculation.
 

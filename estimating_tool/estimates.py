@@ -57,6 +57,7 @@ ROOF_PITCH_MULTIPLIERS = {
     rise: multiplier
     for rise, _degrees, multiplier in ROOF_PITCH_OPTIONS
 }
+PRECUT_STUD_LENGTH_IN = 92.625
 
 ESTIMATE_REQUIREMENTS = {
     "Concrete slab": (
@@ -259,7 +260,7 @@ def calculate_wall_framing(
     spacing_in,
     lumber_thickness_in,
     lumber_width_in,
-    stud_length_ft=8,
+    stud_length_in=PRECUT_STUD_LENGTH_IN,
     waste=0.05,
 ):
     nominal_size = (lumber_thickness_in, lumber_width_in)
@@ -270,12 +271,12 @@ def calculate_wall_framing(
         )
     if lumber_thickness_in <= 0 or lumber_width_in <= 0:
         raise ValueError("Nominal lumber thickness and width must be greater than zero.")
-    if stud_length_ft <= 0:
+    if stud_length_in <= 0:
         raise ValueError("Stud length must be greater than zero.")
     base_studs = math.ceil((wall_length_ft * 12 / spacing_in) + 1)
     plate_length = 3 * wall_length_ft
     base_studs_board_feet = (
-        base_studs * lumber_thickness_in * lumber_width_in * stud_length_ft / 12
+        base_studs * lumber_thickness_in * lumber_width_in * stud_length_in / 144
     )
     base_plates_board_feet = (
         plate_length * lumber_thickness_in * lumber_width_in / 12
@@ -293,7 +294,9 @@ def calculate_wall_framing(
         "formula": (
             "ceil((wall length ft × 12 in/ft ÷ spacing in) + 1); "
             "plates = 3 × wall length ft; "
-            "board feet = (nominal thickness in × nominal width in × length ft) ÷ 12"
+            f"stud board feet = (nominal thickness in × nominal width in × "
+            f"{stud_length_in:g} in stud length) ÷ 144; plate board feet = "
+            "(nominal thickness in × nominal width in × plate length ft) ÷ 12"
         ),
     }
 
@@ -403,7 +406,8 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
         assumptions = (
             f"Wall length: {length:g} ft; stud spacing: {spacing:g} in on center. "
             f"Nominal lumber size: {lumber_thickness:g} × {lumber_width:g} in; "
-            "stud length: 8 ft. "
+            f"stud length: {PRECUT_STUD_LENGTH_IN:g} in precut "
+            f"({PRECUT_STUD_LENGTH_IN / 12:g} ft). "
             f"{result['formula']}"
         )
         return [

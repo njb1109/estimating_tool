@@ -52,3 +52,29 @@ Team roles below are derived from the repository prompt logs in `prompt-logs/`.
 - [PySide6 package](https://pypi.org/project/PySide6/)
 
 The project's implementation formulas, required inputs, unit rules, waste factors, acceptance cases, and validation workflow are documented in [spec.md](spec.md).
+
+## Screenshots
+
+### Projects
+
+![Projects screen](screenshots/projects.png)
+
+### Upload plans
+
+![Upload plans screen](screenshots/upload-plans.png)
+
+### Review measurements
+
+![Review measurements screen](screenshots/review-measurements.png)
+
+### Add confirmed measurement
+
+![Add confirmed measurement dialog](screenshots/add-confirmed-measurement.png)
+
+### Choose estimate types
+
+![Choose estimate types dialog](screenshots/choose-estimate-types.png)
+
+### Estimate
+
+![Finalized estimate screen](screenshots/estimate.png)

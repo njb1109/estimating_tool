@@ -3,7 +3,6 @@ import base64
 import json
 import math
 import sys
-import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,8 +13,6 @@ from PySide6.QtPdf import QPdfDocument
 
 DEFAULT_MODEL = "auto"
 MAX_PREPARED_PAGE_DIMENSION = 2048
-MAX_EVIDENCE_NOTE_LENGTH = 120
-MAX_EVIDENCE_NOTE_WORDS = 8
 SUPPORTED_UNITS = {
     "ft", "foot", "feet", "in", "inch", "inches", "ft²", "sq ft", "square feet",
     "ft³", "cu ft", "cubic feet", "yd³", "cu yd", "cubic yards", "lb", "lbs",
@@ -126,83 +123,131 @@ def prepare_plan_page(file_path, plan_id, source_name, page_number,
     )
 
 
-def _supported_unit(unit):
-    return unit.strip().lower() in SUPPORTED_UNITS
+SUPPORTED_ESTIMATE_GROUPS = {
+    "Concrete",
+    "Wood framing",
+    "Sheathing/board materials",
+}
 
 
-def _decode_candidates(response_text, pages):
+def _format_quantity(value, unit):
+    if value is None:
+        return "Incomplete"
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise PlanAnalysisError(
+            "Copilot returned a non-numeric estimate quantity; no estimate was saved."
+        )
+    if not math.isfinite(value) or value < 0:
+        raise PlanAnalysisError(
+            "Copilot returned an invalid estimate quantity; no estimate was saved."
+        )
+    formatted = f"{value:.2f}".rstrip("0").rstrip(".")
+    return f"{formatted} {unit}"
+
+
+def _decode_estimate(response_text, pages):
     try:
         payload = json.loads(response_text)
     except json.JSONDecodeError as error:
         raise PlanAnalysisError(
-            "Copilot returned a malformed response; no candidates were saved."
+            "Copilot returned a malformed estimate; no results were saved."
         ) from error
-    if not isinstance(payload, dict) or not isinstance(payload.get("observations"), list):
+    if (
+        not isinstance(payload, dict)
+        or not isinstance(payload.get("items"), list)
+        or not isinstance(payload.get("clarifications"), list)
+        or (not payload["items"] and not payload["clarifications"])
+    ):
         raise PlanAnalysisError(
-            "Copilot returned an unsupported response shape; no candidates were saved."
+            "Copilot returned an unsupported estimate response; no results were saved."
         )
 
-    page_by_reference = {page.source_reference: page for page in pages}
-    candidates = []
-    for observation in payload["observations"]:
-        if not isinstance(observation, dict):
+    approved_pages = {page.source_reference for page in pages}
+    items = []
+    for item in payload["items"]:
+        if not isinstance(item, dict):
             raise PlanAnalysisError(
-                "Copilot returned an unsupported observation; no candidates were saved."
+                "Copilot returned an unsupported estimate line; no results were saved."
             )
-        name = observation.get("name")
-        value = observation.get("value")
-        unit = observation.get("unit")
-        evidence = observation.get("evidence_note")
-        uncertainty = observation.get("uncertainty_status")
-        source_reference = observation.get("source_page")
+        group = item.get("group")
+        name = item.get("item")
+        unit = item.get("unit")
+        base_quantity = item.get("base_quantity")
+        final_quantity = item.get("final_quantity")
+        waste_factor = item.get("waste_factor")
+        source_pages = item.get("source_pages")
+        assumptions = item.get("assumptions")
+        clarification = item.get("clarification", "")
         if (
-            not isinstance(name, str) or not name.strip()
-            or isinstance(value, bool) or not isinstance(value, (str, int, float))
-            or not isinstance(unit, str) or not unit.strip()
-            or not isinstance(evidence, str) or not evidence.strip()
-            or not isinstance(uncertainty, str)
-            or uncertainty not in {"uncertain", "not_uncertain"}
-            or not isinstance(source_reference, str)
-            or source_reference not in page_by_reference
+            not isinstance(group, str) or group not in SUPPORTED_ESTIMATE_GROUPS
+            or not isinstance(name, str) or not name.strip()
+            or not isinstance(unit, str) or unit.strip().lower() not in SUPPORTED_UNITS
+            or not isinstance(source_pages, list) or not source_pages
+            or any(
+                not isinstance(reference, str) or reference not in approved_pages
+                for reference in source_pages
+            )
+            or not isinstance(assumptions, str) or not assumptions.strip()
+            or not isinstance(clarification, str)
         ):
             raise PlanAnalysisError(
-                "Copilot returned an incomplete or unsupported observation; "
-                "no candidates were saved."
+                "Copilot returned an incomplete estimate line, unsupported unit, "
+                "or unapproved source-page reference; no results were saved."
             )
-        if isinstance(value, float) and not math.isfinite(value):
+        expected_waste = 3 if group == "Concrete" else 5
+        try:
+            waste_percent = float(str(waste_factor).rstrip("%").strip())
+        except (TypeError, ValueError) as error:
             raise PlanAnalysisError(
-                "Copilot returned a non-finite measurement; no candidates were saved."
+                "Copilot returned an invalid waste factor; no results were saved."
+            ) from error
+        if waste_percent != expected_waste:
+            raise PlanAnalysisError(
+                f"Copilot returned {waste_percent:g}% waste for {group}; "
+                f"the required factor is {expected_waste}%."
             )
-        source_page = page_by_reference[source_reference]
-        validation_error = (
-            "" if _supported_unit(unit)
-            else f"Unsupported or non-US customary unit: {unit}"
-        )
-        evidence_note = textwrap.shorten(
-            evidence.strip(),
-            width=MAX_EVIDENCE_NOTE_LENGTH,
-            placeholder="...",
-        )
-        evidence_words = evidence_note.split()
-        if len(evidence_words) > MAX_EVIDENCE_NOTE_WORDS:
-            evidence_note = " ".join(
-                evidence_words[:MAX_EVIDENCE_NOTE_WORDS - 1]
-            ) + "..."
-        candidates.append({
-            "source_plan_id": source_page.plan_id,
-            "source_page": source_reference,
-            "name": name.strip(),
-            "value": str(value),
+        if (base_quantity is None) != (final_quantity is None):
+            raise PlanAnalysisError(
+                "Copilot returned only one of the base/final quantities; "
+                "no results were saved."
+            )
+        complete = base_quantity is not None and not clarification.strip()
+        base_label = _format_quantity(base_quantity, unit) if complete else "Incomplete"
+        final_label = _format_quantity(final_quantity, unit) if complete else "Incomplete"
+        items.append({
+            "group": group,
+            "item": name.strip(),
+            "base_quantity": base_label,
+            "waste_factor": f"{expected_waste}%",
+            "final_quantity": final_label,
             "unit": unit.strip(),
-            "evidence": evidence_note,
-            "uncertainty_status": uncertainty,
-            "validation_error": validation_error,
-            "status": "unconfirmed",
+            "source_page": "; ".join(source_pages),
+            "assumptions": assumptions.strip(),
+            "reviewed": False,
+            "complete": complete,
+            "review_status": "Needs review" if complete else "Needs clarification",
+            "clarification": clarification.strip(),
         })
-    return candidates
+        if not complete and not clarification.strip():
+            raise PlanAnalysisError(
+                "An incomplete estimate line must include a clarification question."
+            )
+
+    clarifications = payload["clarifications"]
+    if any(not isinstance(question, str) or not question.strip()
+           for question in clarifications):
+        raise PlanAnalysisError(
+            "Copilot returned an invalid clarification; no results were saved."
+        )
+    clean_clarifications = [question.strip() for question in clarifications]
+    for item in items:
+        question = item["clarification"]
+        if question and question not in clean_clarifications:
+            clean_clarifications.append(question)
+    return {"items": items, "clarifications": clean_clarifications}
 
 
-def request_copilot_candidates(pages, model=DEFAULT_MODEL, timeout=60):
+def request_copilot_estimate(pages, model=DEFAULT_MODEL, timeout=60):
     if not pages:
         raise PlanAnalysisError("Select at least one prepared plan page.")
     if not model or not model.strip():
@@ -220,27 +265,67 @@ def request_copilot_candidates(pages, model=DEFAULT_MODEL, timeout=60):
         })
 
     prompt = (
-        "Inspect only visible text and measurements in the attached residential "
-        "construction plan pages. Do not infer hidden or missing dimensions, perform "
-        "structural design, confirm any measurement, or calculate material quantities. "
-        "When clearly shown, name an outside house width as 'Footprint width', "
-        "the exterior wall length/run as 'Footprint length', wall height as "
-        "'Wall height', stud spacing as 'Stud spacing', slab thickness as "
-        "'Slab thickness', roof overhang as 'Roof overhang', and roof pitch rise "
-        "as 'Roof pitch rise'. If the plan distinguishes footprint length and "
-        "width, preserve each respective axis. Do not guess a dimension's "
-        "orientation or type when the plan does not show it clearly; preserve the "
-        "visible wording and mark it uncertain. "
-        "Keep each evidence_note to a concise visible clue of no more than 8 words. "
+        "You are preparing a draft structural-material quantity estimate for a "
+        "residential construction estimator. Analyze only the attached, approved "
+        "plan pages. Return quantities for concrete, wood framing (including board "
+        "feet), and sheathing/board materials. Do not estimate prices, design or "
+        "approve structural elements, or claim code compliance. Never invent or "
+        "assume a missing, conflicting, illegible, or uncertain dimension. Omit "
+        "unsupported quantities and ask a concise question in clarifications; "
+        "incomplete line items must use null for both quantities and include a "
+        "clarification question.\n"
+        "Use only these units (one unit per line; make separate lines for a material "
+        "reported in multiple units): ft, in, ft², ft³, yd³, lb, board feet, linear "
+        "feet, pieces, sheets. Every line must include its group, item, numeric "
+        "base_quantity and final_quantity (or null for both if incomplete), unit, "
+        "source_pages (exact references "
+        "from the approved list), and a concise assumptions string with formulas "
+        "and plan callouts. Use a 3% waste factor for concrete and 5% for wood "
+        "framing and sheathing/board materials, applying it exactly once. Round "
+        "fractional base counts of pieces/sheets up before waste and round the "
+        "final counts up again. Keep continuous quantities precise and display no "
+        "more than two decimals. Clearly distinguish base quantities from final "
+        "quantities.\n"
+        "Apply these takeoff formulas only when the required dimensions and "
+        "callouts are visible and unambiguous:\n"
+        "- Concrete: slab, footing, or wall volume = length × width × thickness; "
+        "rectangular column = length × width × height; round column = π × "
+        "(diameter ÷ 2)² × height; triangular section = 0.5 × base × height × "
+        "length. Convert inches to feet by dividing by 12, and ft³ to yd³ by "
+        "dividing by 27. Sum supported shapes before applying waste; subtract "
+        "large openings only when their dimensions are shown. Approximate stair "
+        "volume as the sum of 0.5 × run × rise × width for each shown step plus "
+        "the landing slab.\n"
+        "- Wood: board feet = (nominal thickness in × nominal width in × length "
+        "in ft) ÷ 12. Stud count = ceil(wall length in ft × 12 ÷ spacing in in + "
+        "1); add corner, intersection, and opening framing only when shown or "
+        "fully specified. Three plate runs (one bottom and two top) = 3 × wall "
+        "length in linear feet. Floor joists = ceil(building length in ft × 12 ÷ "
+        "spacing in in + 1). Do not infer header sizes or unspecified opening "
+        "framing. Rafter count = (ridge length in ft × 12 ÷ spacing in in + 1) "
+        "× 2 sides; calculate rafter length from horizontal run and the shown "
+        "pitch factor, then include shown overhang. For trusses, use one per "
+        "shown spacing interval plus one end truss.\n"
+        "- Sheathing/boards: wall area = confirmed exterior perimeter × wall "
+        "height, less only large openings with visible dimensions; add a gable "
+        "triangle as 0.5 × base × height when present. Roof plan dimensions "
+        "include the shown overhangs; roof surface area = adjusted plan area × "
+        "pitch factor (4/12: 1.054; 6/12: 1.118; 8/12: 1.202; 12/12: 1.414). "
+        "Floor area = confirmed length × width, less shown large openings. Use "
+        "32 ft² per 4 × 8 ft sheet unless another sheet size is specified. Base "
+        "sheets = ceil(surface area ÷ sheet coverage).\n"
+        "Show the formula, plan dimensions/callouts, conversions, and rounding "
+        "order in assumptions. Do not invent dimensions, spacing, openings, "
+        "pitch, sheet size, or framing details; ask a clarification instead.\n"
         "Return only valid JSON with this shape: "
-        '{"observations":[{"source_page":"exact supplied reference","name":"visible '
-        'measurement or callout","value":"literal visible value","unit":"US customary '
-        'unit or the printed unit","evidence_note":"short clue, at most 8 words",'
-        '"uncertainty_status":"uncertain or not_uncertain"}]}. '
-        "Use an empty observations array if no measurements are legible. Include "
-        "uncertain observations but mark them uncertain. The approved source-page "
-        "references, in attachment order, are:\n"
-        + "\n".join(source_references)
+        '{"items":[{"group":"Concrete, Wood framing, or Sheathing/board materials",'
+        '"item":"material or assembly","base_quantity":0,"waste_factor":"3% or 5%",'
+        '"final_quantity":0,"unit":"one supported unit","source_pages":'
+        '["exact supplied reference"],"assumptions":"formula, dimensions, and '
+        'visible clues","clarification":""}],"clarifications":["question"]}. '
+        "Use empty items and list the missing information in clarifications if no "
+        "quantity can be supported. The approved source-page references, in "
+        "attachment order, are:\n" + "\n".join(source_references)
     )
 
     try:
@@ -296,4 +381,4 @@ def request_copilot_candidates(pages, model=DEFAULT_MODEL, timeout=60):
         raise PlanAnalysisError(
             "GitHub Copilot returned no readable extraction response."
         )
-    return _decode_candidates(response_text, pages)
+    return _decode_estimate(response_text, pages)

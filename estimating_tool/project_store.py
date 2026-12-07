@@ -62,6 +62,16 @@ class ProjectStore:
             "items_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT "
             "(strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')))"
         )
+        estimate_columns = {
+            row[1] for row in self.connection.execute(
+                "PRAGMA table_info(project_estimates)"
+            )
+        }
+        if "clarifications_json" not in estimate_columns:
+            self.connection.execute(
+                "ALTER TABLE project_estimates ADD COLUMN clarifications_json "
+                "TEXT NOT NULL DEFAULT '[]'"
+            )
         self.connection.execute(
             "CREATE TABLE IF NOT EXISTS candidate_observations ("
             "id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, "
@@ -320,24 +330,39 @@ class ProjectStore:
         )
         return [dict(zip(columns, row)) for row in rows]
 
-    def save_estimate(self, project_id, items, status="draft"):
+    def save_estimate(self, project_id, items, status="draft", clarifications=None):
         if status not in {"draft", "finalized", "stale"}:
             raise ValueError(f"Unsupported estimate status: {status}")
-        if not isinstance(items, list) or not items:
-            raise ValueError("An estimate must contain at least one line item.")
+        if not isinstance(items, list):
+            raise ValueError("Estimate items must be a list.")
+        if clarifications is None:
+            clarifications = []
+        if (
+            not isinstance(clarifications, list)
+            or any(not isinstance(item, str) or not item.strip()
+                   for item in clarifications)
+        ):
+            raise ValueError("Estimate clarifications must be nonempty text entries.")
+        if not items and not clarifications:
+            raise ValueError(
+                "An estimate must contain a line item or a clarification."
+            )
         project_exists = self.connection.execute(
             "SELECT 1 FROM projects WHERE id=?", (project_id,)
         ).fetchone()
         if project_exists is None:
             raise ValueError(f"Project does not exist: {project_id}")
         items_json = json.dumps(items, allow_nan=False)
+        clarifications_json = json.dumps(clarifications, allow_nan=False)
         try:
             self.connection.execute(
-                "INSERT INTO project_estimates (project_id, status, items_json) "
-                "VALUES (?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET "
+                "INSERT INTO project_estimates "
+                "(project_id, status, items_json, clarifications_json) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET "
                 "status=excluded.status, items_json=excluded.items_json, "
+                "clarifications_json=excluded.clarifications_json, "
                 "updated_at=strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')",
-                (project_id, status, items_json),
+                (project_id, status, items_json, clarifications_json),
             )
             self.connection.execute(
                 "UPDATE projects SET updated_at=strftime('%Y-%m-%d %H:%M:%S', "
@@ -351,12 +376,17 @@ class ProjectStore:
 
     def get_estimate(self, project_id):
         row = self.connection.execute(
-            "SELECT status, items_json FROM project_estimates WHERE project_id=?",
+            "SELECT status, items_json, clarifications_json "
+            "FROM project_estimates WHERE project_id=?",
             (project_id,),
         ).fetchone()
         if row is None:
             return None
-        return {"status": row[0], "items": json.loads(row[1])}
+        result = {"status": row[0], "items": json.loads(row[1])}
+        clarifications = json.loads(row[2])
+        if clarifications:
+            result["clarifications"] = clarifications
+        return result
 
     def save_measurement(self, project_id, name, value, unit, source_page,
                          evidence, dimension_key, measurement_id=None,
@@ -451,10 +481,6 @@ class ProjectStore:
                 "'now', 'localtime') WHERE id=?",
                 (project_id,),
             )
-            self.connection.execute(
-                "UPDATE project_estimates SET status='stale' WHERE project_id=?",
-                (project_id,),
-            )
             self.connection.commit()
         except (sqlite3.Error, ValueError):
             self.connection.rollback()
@@ -485,10 +511,6 @@ class ProjectStore:
             self.connection.execute(
                 "UPDATE projects SET updated_at=strftime('%Y-%m-%d %H:%M:%S', "
                 "'now', 'localtime') WHERE id=?",
-                (project_id,),
-            )
-            self.connection.execute(
-                "UPDATE project_estimates SET status='stale' WHERE project_id=?",
                 (project_id,),
             )
             self.connection.commit()

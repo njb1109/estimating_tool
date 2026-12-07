@@ -165,6 +165,25 @@ def test_measurement_units_convert_to_the_calculation_unit():
         32,
         "ft²",
     )
+    assert normalize_dimension_value("1/2", "ft", "footprint_length_ft") == (
+        0.5,
+        "ft",
+    )
+    assert normalize_dimension_value(
+        "1 1/2", "ft", "footprint_length_ft"
+    ) == (1.5, "ft")
+    assert normalize_dimension_value(
+        "92-5/8", "in", "wall_height_ft"
+    ) == (7.71875, "ft")
+    assert normalize_dimension_value("1.25", "in", "slab_thickness_in") == (
+        1.25,
+        "in",
+    )
+
+
+def test_fraction_input_rejects_zero_denominator():
+    with pytest.raises(ValueError, match="denominator"):
+        normalize_dimension_value("1/0", "in", "slab_thickness_in")
 
 
 def test_dimension_name_recognition_maps_exterior_wall_length_to_footprint_length():

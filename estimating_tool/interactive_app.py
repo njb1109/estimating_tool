@@ -8,7 +8,7 @@ from threading import Event
 
 from PySide6.QtCore import QMarginsF, Qt, QSettings, QThread, Signal
 from PySide6.QtGui import (
-    QDoubleValidator, QFont, QPageLayout, QPageSize, QPdfWriter, QTextDocument,
+    QFont, QPageLayout, QPageSize, QPdfWriter, QTextDocument,
 )
 from PySide6.QtWidgets import (
     QApplication, QAbstractItemView, QComboBox, QDialog, QDialogButtonBox,
@@ -150,9 +150,7 @@ class MeasurementReviewDialog(QDialog):
 
         self.name_edit = QLineEdit()
         self.value_edit = QLineEdit()
-        self.value_edit.setValidator(
-            QDoubleValidator(0.0, 10000000.0, 6, self.value_edit)
-        )
+        self.value_edit.setPlaceholderText("Decimal or fraction")
         self.unit_edit = QLineEdit()
         self.source_edit = QLineEdit()
         self.evidence_edit = QLineEdit()
@@ -383,8 +381,7 @@ class EstimateInputDialog(QDialog):
                         field.setCurrentIndex(previous_index)
             else:
                 field = QLineEdit(self.manual_values.get(key, ""))
-                field.setPlaceholderText("Enter value")
-                field.setValidator(QDoubleValidator(0.0, 10000000.0, 6, field))
+                field.setPlaceholderText("Enter value (decimal or fraction)")
             self.missing_fields[key] = field
             self.missing_form.addRow(f"{label} ({unit})", field)
 

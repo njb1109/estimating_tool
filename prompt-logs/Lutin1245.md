@@ -537,3 +537,11 @@ add all of these roof pitches and corrisponding multipliers to the calculations 
 **Files changed:** estimating_tool/estimates.py, tests/test_estimates.py, tests/test_app_interactions.py, spec.md
 
 
+## 2026-12-07 12:03
+**Prompt:**
+> allow all inputs into the review to be fractions as well as decimal
+
+**Summary of response:** Added shared numeric parsing for decimals, simple fractions, and mixed fractions. Removed decimal-only validators from review and calculation inputs, updated the spec, and added UI and parser tests.
+**Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, tests/test_estimates.py, tests/test_app_interactions.py, spec.md
+
+

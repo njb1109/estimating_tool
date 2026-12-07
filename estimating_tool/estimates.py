@@ -10,6 +10,9 @@ ESTIMATE_TYPES = (
 )
 
 DEFAULT_SHEATHING_SHEET_AREA_FT2: float = 32
+_MIXED_FRACTION_PATTERN = re.compile(
+    r"^(?:(\d+)(?:\s+|-))?(\d+)\s*/\s*(\d+)$"
+)
 
 DIMENSION_DEFINITIONS = {
     "footprint_length_ft": ("Footprint length", "ft"),
@@ -153,12 +156,31 @@ def format_quantity(value, unit):
 
 def _positive_measurement(measurements, key, label, allow_zero=False):
     try:
-        value = float(measurements[key])
+        value = parse_measurement_number(measurements[key])
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError(f"Enter a valid {label}.") from error
     if not math.isfinite(value) or value < 0 or (value == 0 and not allow_zero):
         raise ValueError(f"{label.capitalize()} must be greater than zero.")
     return value
+
+
+def parse_measurement_number(value):
+    if isinstance(value, str):
+        text = value.strip()
+        fraction_match = _MIXED_FRACTION_PATTERN.fullmatch(text)
+        if fraction_match:
+            whole_text, numerator_text, denominator_text = fraction_match.groups()
+            denominator = int(denominator_text)
+            if denominator == 0:
+                raise ValueError("Fraction denominator must not be zero.")
+            fraction = int(numerator_text) / denominator
+            whole = int(whole_text) if whole_text is not None else 0
+            return whole + fraction
+        value = text
+    try:
+        return float(value)
+    except (TypeError, ValueError) as error:
+        raise ValueError("Enter a numeric measurement value.") from error
 
 
 def missing_estimate_dimensions(estimate_type, measurements):
@@ -175,10 +197,7 @@ def missing_estimate_dimensions(estimate_type, measurements):
 def normalize_dimension_value(value, unit, dimension_key):
     if dimension_key not in DIMENSION_DEFINITIONS:
         raise ValueError(f"Unsupported calculation dimension: {dimension_key}")
-    try:
-        numeric_value = float(value)
-    except (TypeError, ValueError) as error:
-        raise ValueError("Enter a numeric measurement value.") from error
+    numeric_value = parse_measurement_number(value)
     if not math.isfinite(numeric_value) or numeric_value < 0:
         raise ValueError("Measurement values must be finite and nonnegative.")
 

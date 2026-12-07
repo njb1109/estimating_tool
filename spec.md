@@ -7,6 +7,7 @@ python main.py
 - Measurements, clarifications, and corrected values entered by the estimator during review.
 - Estimator-confirmed waste factors for applicable material groups or assemblies.
 - Plan dimensions must be entered or confirmed in US customary units for the MVP. The application labels all displayed quantities with their units.
+- Measurement inputs accept decimals and fractions, including mixed forms such as `1/2`, `1 1/2`, and `1-1/2`.
 
 The application preserves PDF page order. Estimators can arrange uploaded images into plan order before page selection.
 

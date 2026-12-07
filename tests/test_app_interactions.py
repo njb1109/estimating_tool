@@ -119,8 +119,8 @@ def test_estimate_input_dialog_prompts_for_dimensions_missing_from_the_plan():
     dialog.checkboxes["Wall sheathing"].setChecked(True)
     assert dialog.selected_types() == ["Concrete slab", "Wall sheathing"]
     assert set(dialog.missing_fields) == {"wall_height_ft"}
-    dialog.missing_fields["wall_height_ft"].setText("9")
-    assert dialog.manual_dimensions() == {"wall_height_ft": 9}
+    dialog.missing_fields["wall_height_ft"].setText("9 1/2")
+    assert dialog.manual_dimensions() == {"wall_height_ft": 9.5}
     assert "sheet_area_ft2" not in dialog.missing_fields
     dialog.checkboxes["Roof sheathing"].setChecked(True)
     assert "sheet_area_ft2" not in dialog.missing_fields
@@ -151,6 +151,20 @@ def test_measurement_dialog_maps_and_converts_a_dimension():
         "evidence": "",
     }
     assert not dialog.evidence_is_required
+    dialog.close()
+
+
+def test_measurement_dialog_accepts_mixed_fraction():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.MeasurementReviewDialog()
+    dialog.dimension_combo.setCurrentIndex(
+        dialog.dimension_combo.findData("footprint_length_ft")
+    )
+    dialog.value_edit.setText("1-1/2")
+    dialog.unit_edit.setText("ft")
+    dialog.source_edit.setText("plan.pdf — page 1")
+
+    assert dialog.measurement()["value"] == 1.5
     dialog.close()
 
 

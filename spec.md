@@ -79,6 +79,20 @@ Blueprint thickness is usually given in inches; convert it to feet by dividing b
 
 Board feet = (T in × W in × L ft) ÷ 12.
 
+Optional nominal 2-inch-thick framing sizes:
+
+| Nominal size | Board feet per 8 ft piece |
+| --- | --- |
+| 2 × 4 | 5.33 BF |
+| 2 × 6 | 8 BF |
+| 2 × 8 | 10.67 BF |
+| 2 × 10 | 13.33 BF |
+| 2 × 12 | 16 BF |
+| 2 × 14 | 18.67 BF |
+| 2 × 16 | 21.33 BF |
+
+Formula by size: board feet = `(2 in × width in × length ft) ÷ 12`.
+
 **Example:** One 2 × 4 that is 8 ft long (nominal sizing is used for lumber pricing):
 
 Board feet = (2 × 4 × 8) ÷ 12 = 5.33 BF.

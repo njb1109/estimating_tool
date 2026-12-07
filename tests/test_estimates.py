@@ -1,6 +1,7 @@
 import pytest
 
 from estimating_tool.estimates import (
+    NOMINAL_2X_FRAMING_SIZES,
     calculate_slab,
     calculate_wall_framing,
     calculate_wall_sheathing,
@@ -31,6 +32,26 @@ def test_wood_wall_acceptance_case():
     assert result["base_plates_board_feet"] == 60
     assert result["final_studs_board_feet"] == 134.4
     assert result["final_plates_board_feet"] == 63
+
+
+@pytest.mark.parametrize(
+    ("nominal_size", "width"),
+    [
+        ("2x4", 4),
+        ("2x6", 6),
+        ("2x8", 8),
+        ("2x10", 10),
+        ("2x12", 12),
+        ("2x14", 14),
+        ("2x16", 16),
+    ],
+)
+def test_nominal_2x_board_foot_formulas(nominal_size, width):
+    thickness, expected_width = NOMINAL_2X_FRAMING_SIZES[nominal_size]
+    assert expected_width == width
+    result = calculate_wall_framing(30, 16, thickness, width, waste=0.05)
+    assert result["base_studs_board_feet"] == pytest.approx(24 * 2 * width * 8 / 12)
+    assert result["base_plates_board_feet"] == pytest.approx(90 * 2 * width / 12)
 
 
 def test_wall_sheathing_acceptance_case():

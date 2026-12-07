@@ -358,6 +358,9 @@ def test_wall_framing_dialog_requires_confirmed_lumber_dimensions():
         "framing_lumber_thickness_in": 2.0,
         "framing_lumber_width_in": 4.0,
     }
+    width_field = dialog.missing_fields["framing_lumber_width_in"]
+    assert width_field.findText("14 in") >= 0
+    assert width_field.findText("16 in") >= 0
     dialog.close()
 
 

@@ -497,3 +497,11 @@
 **Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, estimating_tool/plan_analysis.py, tests/test_estimates.py, tests/test_app_interactions.py, spec.md
 
 
+## 2026-12-07 11:43
+**Prompt:**
+> add more formulas for the nominal dimensions to calculate the board ft. There should be optional calculations for 2x4,2x6,2x8,2x10,2x12,2x14,2x16
+
+**Summary of response:** Added nominal 2x4 through 2x16 board-foot presets and formulas, expanded the framing-size review selector through 2x16, and added parametrized tests for all supported sizes.
+**Files changed:** estimating_tool/estimates.py, estimating_tool/interactive_app.py, tests/test_estimates.py, tests/test_app_interactions.py, spec.md
+
+

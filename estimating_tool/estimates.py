@@ -25,6 +25,16 @@ DIMENSION_DEFINITIONS = {
     "sheet_area_ft2": ("Sheathing sheet area", "ft²"),
 }
 
+NOMINAL_2X_FRAMING_SIZES = {
+    "2x4": (2, 4),
+    "2x6": (2, 6),
+    "2x8": (2, 8),
+    "2x10": (2, 10),
+    "2x12": (2, 12),
+    "2x14": (2, 14),
+    "2x16": (2, 16),
+}
+
 ESTIMATE_REQUIREMENTS = {
     "Concrete slab": (
         "footprint_length_ft", "footprint_width_ft", "slab_thickness_in",
@@ -229,6 +239,12 @@ def calculate_wall_framing(
     stud_length_ft=8,
     waste=0.05,
 ):
+    nominal_size = (lumber_thickness_in, lumber_width_in)
+    if nominal_size not in NOMINAL_2X_FRAMING_SIZES.values():
+        raise ValueError(
+            "Select a supported nominal size: 2x4, 2x6, 2x8, 2x10, "
+            "2x12, 2x14, or 2x16."
+        )
     if lumber_thickness_in <= 0 or lumber_width_in <= 0:
         raise ValueError("Nominal lumber thickness and width must be greater than zero.")
     if stud_length_ft <= 0:

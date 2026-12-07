@@ -358,11 +358,11 @@ class EstimateInputDialog(QDialog):
             label, unit = DIMENSION_DEFINITIONS[key]
             if key == "framing_lumber_thickness_in":
                 field = QComboBox()
-                for size in (2, 2.5, 3, 4):
+                for size in (2,):
                     field.addItem(f"{size:g} in", size)
             elif key == "framing_lumber_width_in":
                 field = QComboBox()
-                for size in (4, 6, 8, 10, 12):
+                for size in (4, 6, 8, 10, 12, 14, 16):
                     field.addItem(f"{size:g} in", size)
             else:
                 field = QLineEdit(self.manual_values.get(key, ""))

@@ -219,7 +219,7 @@ def test_estimate_draft_and_finalized_status_persist_per_project(tmp_path):
     reopened.close()
 
 
-def test_confirmed_measurements_do_not_invalidate_ai_generated_estimates(tmp_path):
+def test_confirmed_measurements_are_project_scoped_and_mark_estimates_stale(tmp_path):
     source = tmp_path / "measurements.png"
     source.write_bytes(b"plan image")
     store = ProjectStore(database_path=tmp_path / "measurements.sqlite3")
@@ -264,33 +264,11 @@ def test_confirmed_measurements_do_not_invalidate_ai_generated_estimates(tmp_pat
     assert saved[0]["dimension_key"] == "footprint_length_ft"
     assert store.list_measurements(other_project_id) == []
     assert store.list_candidate_observations(project_id)[0]["status"] == "confirmed"
-    assert store.get_estimate(project_id)["status"] == "draft"
+    assert store.get_estimate(project_id)["status"] == "stale"
     store.close()
 
     reopened = ProjectStore(database_path=tmp_path / "measurements.sqlite3")
     assert reopened.list_measurements(project_id)[0]["value"] == 2
     reopened.delete_measurement(project_id, measurement_id)
     assert reopened.list_measurements(project_id) == []
-    assert reopened.get_estimate(project_id)["status"] == "draft"
-    reopened.close()
-
-
-def test_estimate_clarifications_persist_and_allow_incomplete_draft(tmp_path):
-    database_path = tmp_path / "clarifications.sqlite3"
-    store = ProjectStore(database_path=database_path)
-    project_id = store.create_project("Clarification project")
-    question = "Which footing depth is shown on the foundation page?"
-
-    store.save_estimate(project_id, [], clarifications=[question])
-    assert store.get_estimate(project_id) == {
-        "status": "draft",
-        "items": [],
-        "clarifications": [question],
-    }
-
-    store.close()
-    reopened = ProjectStore(database_path=database_path)
-    assert reopened.get_estimate(project_id)["clarifications"] == [question]
-    with pytest.raises(ValueError, match="line item or a clarification"):
-        reopened.save_estimate(project_id, [])
     reopened.close()

@@ -1,12 +1,12 @@
 ## Purpose
-The MVP is a single-user desktop application for residential construction estimators. Estimators select and explicitly approve home-plan pages to send to GitHub Copilot through the Copilot SDK. The AI analyzes the approved pages and produces draft structural material quantity estimates for concrete, wood framing (including board feet), and sheathing/board materials. The estimator reviews every line before finalizing. The application does not replace structural design, code review, or professional judgment, and it does not estimate material costs.
+The MVP is a single-user desktop application for residential construction estimators. Estimators review home plans, enter measurements manually or import visible measurement suggestions from GitHub Copilot through the Copilot SDK, and use deterministic calculations to produce structural material quantity estimates. Copilot suggestions are not confirmed measurements until the estimator reviews them. The application does not replace structural design, code review, or professional judgment, and it does not estimate material costs.
 python -m pip install -r requirements.txt
 python main.py
 ## Inputs
 - A plan set for one home, supplied as a multi-page PDF or as one or more PNG/JPEG images.
-- The exact PDF/JPEG/PNG plan pages the estimator selects and explicitly approves for AI estimating.
-- Optional project notes and clarifications stored locally; they are not sent to the model unless separately disclosed and approved.
-- AI-generated quantities in supported US customary units. The estimator reviews the AI response before finalizing.
+- Measurements, clarifications, and corrected values entered by the estimator during review.
+- Estimator-confirmed waste factors for applicable material groups or assemblies.
+- Plan dimensions must be entered or confirmed in US customary units for the MVP. The application labels all displayed quantities with their units.
 
 The application preserves PDF page order. Estimators can arrange uploaded images into plan order before page selection.
 
@@ -14,22 +14,23 @@ The application preserves PDF page order. Estimators can arrange uploaded images
 
 ### Calculation and review rules
 
-- The AI calculates draft material quantities from the approved plan pages. The local application validates the response structure, source-page references, and supported units; it does not calculate, normalize, or silently alter material quantities.
-- Do not invent missing dimensions or silently treat uncertain values as confirmed. The AI must mark affected line items incomplete and return clarification questions.
-- Show the source page, quantities, unit, assumptions or formula, waste factor, and review status for every AI-generated line item.
+- The estimator enters and confirms values; the deterministic calculation engine computes quantities from confirmed values only.
+- Do not invent missing dimensions or silently treat uncertain values as confirmed. Mark affected items as incomplete and request clarification.
+- Show the source page, manually entered or edited value, and unit for each measurement used in an estimate; show concise evidence notes for AI-extracted measurements.
 - Use US customary units only for the MVP. Accept and display feet, inches, square feet, cubic feet, cubic yards, pounds, board feet, linear feet, pieces, and sheets as applicable. Do not accept metric inputs in the MVP.
-- The AI must provide base and final quantities, retaining full precision while estimating and displaying lengths, areas, volumes, and board feet to a maximum of two decimal places with unnecessary trailing zeroes removed. Every displayed quantity must include its unit.
-- For countable order quantities such as pieces and sheets, the AI rounds a fractional base quantity up to the next whole item before applying waste, then rounds the final quantity up to the next whole item. Extra material is acceptable; rounding down is not.
-- For continuous quantities such as concrete volume, linear feet, and board feet, the AI retains full precision, applies waste, and displays the result to a maximum of two decimal places. Do not round a continuous quantity to a whole item unless the line item is explicitly ordered as whole items.
-- MVP waste factors are fixed and visible: concrete uses 3% waste; wood framing and wood sheathing/board materials use 5% waste. The AI applies waste once, after any required base-count rounding. The user interface shows the factor and the AI-reported calculation order.
+- Keep full precision during calculations. Display lengths, areas, volumes, and board feet to a maximum of two decimal places, removing unnecessary trailing zeroes. Every displayed quantity must include its unit.
+- For countable order quantities such as pieces and sheets, calculate the base quantity, round it up to the next whole item when it has a fraction, apply the applicable waste factor, and round the final quantity up to the next whole item. Extra material is acceptable; rounding down is not.
+- For continuous quantities such as concrete volume, linear feet, and board feet, retain full precision, apply waste, and display the result to a maximum of two decimal places. Do not round a continuous quantity to a whole item unless the line item is explicitly ordered as whole items.
+- MVP waste factors are fixed and visible: concrete uses 3% waste; wood framing and wood sheathing/board materials use 5% waste. Apply waste once, after the applicable base quantity has been rounded under the rules above. The user interface must show the factor and the calculation order.
 - All quantities in the estimate, review screen, and exports include a unit label.
 
 #### Implementation rules
 
-- Each complete AI line item must include its group, material, base quantity, waste factor, final quantity, one supported unit, source plan page or pages, and concise assumptions or formula.
-- Missing, conflicting, or uncertain required information produces an incomplete line item and clarification question. The AI must not substitute an example, default, or invented value.
-- The local application rejects malformed responses, unsupported units, and source-page references outside the approved page list. It does not independently recalculate AI quantities.
-- Every estimate starts as a draft. The estimator must explicitly acknowledge review of all line items, units, assumptions, and source pages before finalization. Estimates with incomplete items or unresolved clarification questions cannot be finalized or exported.
+- Every calculation must receive confirmed, unit-normalized inputs and return a base quantity, the waste factor, the final quantity, the unit, and the formula used.
+- Missing, conflicting, or uncertain required inputs produce an incomplete line item. The calculation engine must not substitute a default or inferred value.
+- Any formula that produces a fractional count of pieces or sheets must use a ceiling operation before waste. The final post-waste count must also use a ceiling operation.
+- The estimator must be able to see and edit the inputs used by a line item. Editing a confirmed input invalidates the affected result until the calculation is rerun.
+- The calculation engine must distinguish base quantities from final order quantities so the review screen can show both.
 
 ### Concrete quantities
 
@@ -152,7 +153,7 @@ Add the overhang to the rafter length. For trusses, count one per spacing interv
 4. Calculate sheathing area.
 5. Add waste, round to stock lengths, and build the order list by size and length.
 
-### Cold-formed steel framing (reference only; out of MVP scope)
+### Cold-formed steel framing
 
 #### Reading member designations
 
@@ -298,15 +299,15 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
 
 
 ## Outputs
-- An itemized AI-generated estimate grouped by concrete, wood framing, and sheathing/board materials.
+- An itemized estimate grouped by concrete, wood framing, cold-formed steel framing, and sheathing/board materials.
 - Each line item shows the material or assembly, base quantity, waste factor when applicable, final quantity, unit, key dimensions/assumptions, source plan page, and review status.
-- Show incomplete items as needing clarification; do not present an unconfirmed final quantity for them. The estimate cannot be finalized until the clarifications are resolved by selecting relevant pages and rerunning AI analysis.
-- Require the estimator to acknowledge review of every complete AI line item, including quantities, units, source pages, waste, and assumptions.
+- Show incomplete items as needing estimator input; do not present an unconfirmed final quantity for them. The estimate cannot be finalized until all required inputs are resolved or explicitly excluded by the estimator.
+- Show the total home square footage when it can be derived from confirmed measurements.
+- Allow the estimator to review and edit measurements and assumptions, with quantities recalculated after edits.
 - Export the same finalized estimate as a PDF report and CSV file. The PDF must be written to the selected path and contain the in-app estimate; the CSV contains one row per line item and includes the estimate group, item, base quantity, waste factor, final quantity, unit, source page, assumptions, and review status.
 
 ## Out of scope
 - Returning any materials that are not structural, such as electrical, plumbing, mechanical, drywall, etc.
-- Estimating cold-formed steel framing in this MVP; the following section is retained as reference material only.
 - Embedding the uploaded plan set inside the application. The application may open the source PDF or image in the operating system's external viewer at the referenced page when the estimator needs to verify a measurement.
 - Estimating cost of materials
 - Structural design, code compliance checks, or approving a design.
@@ -318,48 +319,48 @@ Sheets = (surface area in ft² ÷ area per sheet) × (1 + waste).
 
 ## Screens
 - **Project and upload:** Create a local project, or select a project in the Project list and click Open Project without opening another project-selection dialog. The Projects table shows project name, creation date, and last-updated date/time, with gridlines between rows and columns. The button highlights blue while a project is selected; opening it displays the Upload screen and selects Upload in the sidebar. A selected project can also be deleted without opening it, after confirmation. Creating a project displays the Upload screen and highlights Upload in the sidebar. The Upload table shows filename, file type, page count, file size, date added, and notes, with gridlines between rows and columns; the table uses available width so the Notes column remains visible and wraps long notes. Imported plans are stored with their owning project and are listed only while that project is active; opening another project shows only its plans. Clicking an upload's checkbox toggles its analysis selection and selects its row for other upload actions. Select an upload, enter a note or clarification, and press Enter to append it to that upload's Notes entry. A Manage Notes action beside the input lets the estimator edit or delete individual notes for the selected upload.
-- **Online plan analysis and estimating:** Prepare selected PDF pages or images locally and show them in a checkable page list with no pages selected by default. Include a **Select All** control that changes to **Select None** when all pages are checked. Before any request, show the exact source filenames and page numbers in a scrollable list and request explicit permission to send them to GitHub Copilot through the Copilot SDK. Declining or cancelling sends no plan image and starts no request. After approval, send only the selected prepared images and ask the model to estimate concrete, wood framing (including board feet), and sheathing/board quantities from visible plan information. Do not ask the model to design structural elements or infer missing dimensions. Require structured line items with base/final quantities, a fixed waste factor, a supported US customary unit, exact approved source-page references, assumptions/formulas, and clarification questions for incomplete work. Default to Copilot's `auto` model selection; allow a configured model when supported. Use the user's Copilot CLI sign-in; do not ask for or store an API key. Report unreadable pages, authentication, runtime, network and timeout failures, unavailable models, malformed responses, and local preparation errors clearly.
-- **Review:** Show each AI-produced material estimate with its base/final quantities, unit, source page, assumptions/formula, waste factor, and review status. Keep values unconfirmed until the estimator acknowledges review of every line item. Show unresolved clarification questions and block finalization while any remain. Do not embed uploaded plans; let the estimator open the source file externally to verify referenced pages.
-- **Estimate:** Show grouped AI-generated draft quantities, units, assumptions, incomplete items, clarifications, and export actions for PDF and CSV. Finalize Estimate remains separate from generating the AI draft. Only a reviewed estimate with no unresolved clarifications can be finalized or exported.
+- **Online plan analysis:** Prepare selected PDF pages or images locally and show them in a checkable page list with no pages selected by default. Include a **Select All** control that selects every page; once all pages are selected, it changes to **Select None** to clear the selection. Clicking a page toggles its selection. Before any request, show the exact source filenames and page numbers in a scrollable list and request explicit permission to send them to GitHub Copilot through the Copilot SDK. Declining or cancelling must not send any plan image or start a request. After permission, send only the selected prepared images and a request that asks the model to identify only visible measurements and callouts, with no structural-design inference or material calculation. Evidence notes for AI observations must be concise visible clues of no more than 8 words. Default to Copilot's `auto` model selection so the account uses an eligible model; allow the estimator to configure a specific model when their account supports it. Receive structured candidate observations including a source-page reference, name, value, unit, evidence note, and uncertainty status. Use the user's Copilot CLI sign-in; do not ask for or store an API key. Keep manual entry available when Copilot is unavailable or the user is not signed in. Report unreadable pages, Copilot authentication, runtime, network, and timeout failures, unavailable model errors, malformed responses, and local preparation errors clearly.
+- **Review:** Show manually entered measurements and material callouts, source-page references, AI evidence notes, and clarification requests; manual entries do not require evidence. Do not embed the uploaded plan set in the application. Provide an action to open the source PDF or image in the operating system's external viewer, with the relevant page reference when supported. Let the estimator review, map, confirm, edit, or remove dimensions. Keep every measurement-table cell unelided and allow horizontal scrolling when a row is wider than the screen. Copilot suggestions remain unconfirmed until the estimator verifies them against the source and assigns a calculation dimension; infer likely dimension roles from clear labels such as "footprint length", "wall length", "wall height", and "stud spacing" to reduce manual mapping. Treat the exterior wall length/run as footprint length for wall framing. Label the calculation action **Calculate** until the project has a successful estimate calculation; afterward label it **Recalculate**, including after input edits and when reopening a project with a saved estimate. Calculate uses confirmed dimensions and prompts for any selected type's dimensions that are missing from the plans. Changes to confirmed dimensions invalidate the existing estimate until it is recalculated.
+- **Estimate:** Show grouped itemized quantities, units, assumptions, incomplete items, and export actions for PDF and CSV. Calculating creates a locally saved draft estimate that can include multiple selected types. It can be reviewed and recalculated. Finalize Estimate records the draft as finalized locally and remains a separate action from calculation.
 
 ## Platform and Structure
 This will be a single-user desktop application. It will run on the estimator's computer and will not include shared projects, team workflows, or user accounts.
 
 - **Application language and interface:** Python will provide the application logic, and PySide6 will provide the desktop user interface.
-- **Plan files and project data:** Accept multi-page PDF plans and PNG/JPEG images. Store projects, clarifications, AI estimates, review status, and export metadata in a local SQLite database. Store imported plans and generated files on the estimator's computer.
-- **Estimating:** The AI performs material quantity calculations from only the approved prepared page images and this specification's formulas, rounding rules, units, and fixed waste factors. Python validates the response schema and page/unit references, stores the draft, and presents it for estimator review; it does not calculate or silently adjust quantities. Do not send project databases, measurements from other pages, or unrelated files as model context.
-- **Online plan estimating integration:** The app uses the GitHub Copilot SDK and its Copilot CLI runtime. The model defaults to `auto` and can be configured in local application settings. The user signs in through Copilot CLI; the app does not request or store an API key. Sessions have no tools enabled. Only approved prepared page images and the estimating prompt are sent; no project database, unselected pages, or unrelated files are sent.
-- **Estimator review:** Every AI estimate is a draft. The estimator reviews each line's material, quantities, unit, source pages, waste, and assumptions before acknowledging the estimate. Incomplete line items and unresolved questions block finalization and export.
-- **AI safety and verification:** The model may estimate material quantities but must not perform structural design, approve code compliance, estimate prices, invent missing dimensions, or mark its own results reviewed. Source references must identify approved pages, units must be supported US customary units, and uncertain work remains incomplete pending clarification.
-- **Local-first operation:** Import, page preparation, consent, storage, review, and export work locally. Producing an estimate requires network access and an authenticated Copilot CLI session. If the service is unavailable, the application reports the failure and preserves existing project data; it does not fall back to local estimating calculations.
-- **Project lifecycle:** Persist projects, estimate line items, clarifications, and draft/finalized status locally between sessions. Provide an explicit project deletion action that removes its database records, imported plan files, generated exports, and locally prepared analysis images after confirmation.
+- **Plan files and project data:** Accept multi-page PDF plans and PNG/JPEG images. Store project data, estimator clarifications, manually entered measurements, estimates, and export metadata in a local SQLite database. Store imported plans and generated files on the estimator's computer.
+- **Estimating engine:** Python performs calculations from the formulas and rounding rules in this specification. Calculate uses confirmed measurements with an explicitly assigned or confidently inferred calculation dimension. The estimator can select multiple supported estimate types; show all required dimensions, reuse confirmed values, and prompt the estimator to supply missing values. Use the exterior footprint length as the wall-framing run. Shared footprint dimensions may feed slab, wall sheathing, and roof sheathing calculations. Never substitute example dimensions or use unconfirmed Copilot suggestions. Keep calculation inputs and results separate from estimator interpretation so estimates can be checked and repeated.
+- **Online plan analysis integration:** The app uses the GitHub Copilot SDK and its Copilot CLI runtime from the estimator's computer. The model defaults to `auto` and can be configured in local application settings; `auto` chooses an available model permitted for the user's plan and client. The user signs in through Copilot CLI; the app does not request or store an API key. Analysis sessions have no tools enabled and cannot access project files or take actions. The app prepares a sized image copy for each approved selected page and sends only those images plus an extraction prompt. It does not send the project database, estimate, unrelated project files, or unselected plan pages. Copilot responses are received only as candidate observations; source page, extracted value, unit, evidence note, uncertainty, and confirmation state are retained separately in the project.
+- **Estimator review:** Estimators enter, review, and edit measurements and assumptions. Show the inputs used in every calculation. Missing or uncertain required values trigger clarification and prevent finalization until resolved.
+- **API safety and verification:** The online model may identify visible dimensions or callouts, but it must not confirm measurements or calculate quantities. The app may import an API response into Review as unconfirmed candidate observations. The estimator must inspect the source page and explicitly accept or correct every value and unit before confirmation. Conflicting or unreadable suggestions remain incomplete and require clarification. API output that cannot be validated into the supported US customary units is not confirmed automatically.
+- **Local-first operation:** Import, page preparation, manual review, calculation, storage, and export work locally. Online plan analysis requires network access and an authenticated Copilot CLI sign-in, but it is optional; the application continues to support manual measurement entry and deterministic calculation if Copilot is unavailable.
+- **Project lifecycle:** Persist projects, confirmed measurements with calculation-dimension assignments, estimate line items, and draft/finalized/stale status locally between sessions. Provide an explicit project deletion action that removes its database records, imported plan files, generated exports, and locally prepared analysis images after confirmation.
 - **Failures:** Report unsupported or corrupt files, unreadable pages, page-preparation errors, missing Copilot sign-in, Copilot runtime/authentication/network failures, timeouts, malformed or unsupported responses, and local storage/export failures in the interface. Preserve the project and confirmed inputs when any operation fails; do not report a failed operation as successful.
 
 ## Acceptance criteria
 
-1. For a clearly dimensioned 20 ft × 30 ft slab with 4 in thickness, the AI draft includes a concrete volume of 200 ft³ / 7.41 yd³ before 3% waste and 206 ft³ / 7.63 yd³ after waste, with source pages and assumptions.
-2. For a clearly dimensioned 30 ft wall with studs at 16 in on center, the AI draft includes 24 pieces of studs and 90 linear ft of plates before 5% waste, and the appropriate final quantities after waste.
-3. For a 30 ft × 40 ft house with 9 ft walls, the AI estimates wall sheathing from the plan dimensions without asking for wall area or sheet coverage; the base is 40 sheets and final is 42 sheets after 5% waste.
-4. For a 30 ft × 40 ft footprint with 2 ft overhangs on all sides and a 6/12 roof pitch, the AI estimates roof sheathing from the plan dimensions without asking for roof area or sheet coverage; the base is 53 sheets and final is 56 sheets after 5% waste.
+1. A 20 ft × 30 ft slab that is 4 in thick calculates to a base quantity of 200 ft³ and 7.41 yd³. With the 3% concrete waste factor, the final quantity displays as 206 ft³ and 7.63 yd³.
+2. A 30 ft wall with studs at 16 in on center calculates to 24 studs and 90 linear ft of plates.
+3. A 30 ft × 40 ft house with 9 ft walls and 4 × 8 ft sheets calculates wall area from the confirmed footprint and wall height, without asking the estimator for wall area; it yields a base quantity of 40 sheets. With the 5% wood sheathing waste factor, it calculates to 42 final wall sheets.
+4. A 30 ft × 40 ft footprint with 2 ft overhangs on all sides, a 6/12 roof pitch, and 4 × 8 ft sheets calculates roof area from the confirmed dimensions without asking the estimator for roof area or sheet coverage; it yields a base quantity of 53 sheets after rounding up. With the 5% wood sheathing waste factor, it calculates to 56 final roof sheets.
 5. The estimator can import a multi-page PDF and PNG/JPEG plan images; unsupported or corrupt inputs produce a clear error without losing the project.
-6. When required information is missing or uncertain, the AI returns incomplete items and clarification questions without inventing values; the app prevents finalization until a new analysis resolves them.
-7. Every AI line item shows the source page, assumptions/formula, units, base quantity, waste, and final quantity; the app does not locally recalculate or silently change the result.
+6. When a required measurement is missing or uncertain, the application asks for estimator clarification, does not invent a value, and prevents finalization until resolved or excluded.
+7. Editing a confirmed measurement recalculates affected quantities and displays the inputs and formula used.
 8. PDF and CSV exports match the finalized estimate shown in the application, including units, waste factors, assumptions, and review status.
-9. Plan import, local page preparation, consent, storage, review, and export work locally. Estimate generation requires network access; if Copilot is unavailable, the app clearly reports failure and preserves project data. No plan page is sent unless the estimator explicitly approves the exact selected pages.
+9. Plan import, local page preparation, manual review, deterministic estimating, storage, and export work locally. Online analysis requires network access, but unavailable API service or network access does not prevent manual confirmed inputs and deterministic calculation. No plan or project data is sent to the API unless the estimator explicitly approves the exact selected pages.
 10. Closing and reopening the application preserves local projects. Deleting a project removes its local project data and associated files after confirmation.
-11. The estimator chooses plan pages and approves an exact filename/page list before any API request; declining sends no pages and unselected pages are never sent.
-12. AI returns structured material line items and clarification questions. Each complete line item has supported units, source pages from the approved list, assumptions/formula, base quantity, waste factor, final quantity, and an initial **Needs review** state. Malformed results are rejected, not saved.
-13. Finalization is blocked until the estimator acknowledges review of every complete line item and all clarification questions are resolved. Drafts and finalized estimates persist when reopening projects. Export is available only for finalized estimates.
-14. Copilot uses the user's CLI sign-in in a session with no tools enabled; no API key is requested or stored. The app does not run local estimating calculations or fall back to local quantities when Copilot is unavailable.
-15. Imported plans belong to the project active at upload time, persist across application restarts, and are not displayed in another project's Upload view. Deleting the project removes its managed plan copies.
-16. The Projects table shows project name, creation date, and last-updated date/time; the Upload table shows filename, file type, page count, file size, date added, and notes. Both tables show gridlines. Pressing Enter in the plan-notes field appends the text to the selected upload's Notes cell and persists it.
-17. Clicking an upload checkbox both toggles its check state and selects the corresponding row so other upload actions can use that file.
+11. The estimator chooses one or more plan pages for online analysis. The page selector starts with all pages unchecked and includes a Select All control that can select or clear all pages. The app requests permission showing the exact source filenames and page numbers before any API request. Declining or cancelling sends no plan images, and unselected pages are never sent. No API candidate is confirmed without estimator review.
+12. The Review calculation action reads **Calculate** before its first successful calculation for a project, changes to **Recalculate** afterward, remains **Recalculate** after input edits, and reflects saved estimates when switching between projects.
+13. Calculate reuses confirmed Review dimensions, enables multiple ready estimate types, and produces their deterministic quantities with source references rather than asking for dimensions again or using a hard-coded concrete example. Finalize Estimate separately records the draft as finalized and that status survives reopening the project.
+13. GitHub Copilot through the Copilot SDK receives only approved prepared page images and the extraction prompt, using the user's Copilot CLI sign-in and a session with no tools enabled. Returned candidates appear in Review with source page, value, unit, evidence, uncertainty, and unconfirmed status. The estimator must explicitly confirm or edit every value before it can affect a calculation.
+14. Imported plans belong to the project active at upload time, persist across application restarts, and are not displayed in another project's Upload view. Deleting the project removes its managed plan copies.
+15. The Projects table shows project name, creation date, and last-updated date/time; the Upload table shows filename, file type, page count, file size, date added, and notes. Both tables show gridlines. Pressing Enter in the plan-notes field appends the text to the selected upload's Notes cell and persists it.
+16. Clicking an upload checkbox both toggles its check state and selects the corresponding row so other upload actions can use that file.
 
 ## Validation plan
 
-The following reference cases define expected AI-estimate quantities for clear US customary plan dimensions. These are acceptance benchmarks, not calculations performed by the application. Expected displayed values follow the specification's rounding and unit-label rules.
+The following deterministic cases use confirmed US customary inputs. Expected displayed values follow the specification's rounding and unit-label rules.
 
-For each validation case, record the inputs entered, the observed result, and the pass/fail decision. A case passes only when the observed AI output matches the expected result or behavior below, the returned assumptions/formula are available where required, every displayed quantity includes a unit label, and no unrelated project data changes.
+For each validation case, record the inputs entered, the observed result, and the pass/fail decision. A case passes only when the observed result matches the expected result or behavior below, the calculation trace is available where required, every displayed quantity includes a unit label, and no unrelated project data changes.
 
 | Validation record | Required evidence |
 | --- | --- |
@@ -367,7 +368,7 @@ For each validation case, record the inputs entered, the observed result, and th
 | What should happen | The expected quantity, status, error, or safeguard behavior from this plan. |
 | How we know it worked | The observed output, formula trace, preserved data, or blocked action that proves the expected behavior occurred. |
 
-### AI estimate reference cases
+### Exact calculation cases
 
 **Case A — concrete slab with waste**
 
@@ -402,32 +403,41 @@ For each validation case, record the inputs entered, the observed result, and th
 - Expected final output: 56 sheets.
 - Expected formula trace: plan dimensions = 34 ft × 44 ft; plan area = 1,496 ft²; surface area = `1,496 ft² × 1.118` = 1,672.53 ft²; base sheets = `ceil(1,672.53 ft² ÷ 32 ft²/sheet)`; final sheets = `ceil(53 sheets × 1.05)`.
 
-### AI response checks
+### Property checks
 
-- Every complete AI line includes a base quantity, fixed waste factor, final quantity, one supported unit, source page, and formula/assumptions.
-- Countable item quantities are whole numbers after required pre-waste and final rounding; continuous quantities show no more than two decimal places.
-- Waste is applied once and is visible. Concrete uses 3%; wood framing and sheathing/board materials use 5%.
-- The local app rejects malformed quantities, unsupported units, unexpected material groups, and page references outside the approved selection; it does not calculate replacements.
-- Incomplete quantities remain marked as needing clarification and cannot be finalized or exported.
+- Every completed calculation returns a base quantity, waste factor, final quantity, unit, and formula, and every displayed quantity includes its unit label.
+- Increasing a confirmed positive dimension or waste factor never decreases the corresponding nonnegative final quantity.
+- Countable quantities are whole items: the base count is rounded up before waste, and the final count is rounded up again after waste. Continuous quantities retain precision and display no more than two decimal places.
+- Waste is applied exactly once and is visible in the calculation trace. A zero-percent waste factor leaves the base quantity unchanged.
+- Repeating a calculation with the same confirmed, normalized inputs produces the same result, regardless of how the estimator entered or edited them.
+- Editing a confirmed input invalidates the prior result until recalculation; the refreshed result uses the edited input and formula.
 
 ### UI workflow checks
 
-**AI estimate review**
+**Calculation action label**
 
-- Approve selected pages and complete an AI estimate.
-- Expected: each returned line appears in Review and Estimate with units, page references, assumptions, waste, and a **Needs review** control.
-- Mark each complete line reviewed; expected: review status persists after reopening the project. Incomplete lines and unresolved questions remain visible and block finalization.
-- Finalize only after every complete line is reviewed and no clarification remains; expected: finalized status persists and enables PDF/CSV export.
+- Open a new project with no saved estimate; expected button label: **Calculate**.
+- Complete a calculation; expected button label changes to **Recalculate**.
+- Edit a confirmed measurement; the result becomes stale and the button remains **Recalculate**.
+- Open a different project with no saved estimate; expected button label: **Calculate**. Reopen a project with a saved estimate; expected label: **Recalculate**.
 
 **Wall and roof sheathing inputs**
 
-- Analyze approved pages that show footprint dimensions, wall height, overhangs, and roof pitch, but do not label wall area, roof area, or sheet area.
-- Expected: the AI derives wall area from perimeter × wall height and roof area from the overhang-adjusted plan area × pitch factor, and uses standard 4 × 8 ft sheets (32 ft²/sheet) without asking the estimator for surface or sheet area.
+- Select wall sheathing with confirmed footprint dimensions and wall height, and roof sheathing with confirmed footprint dimensions, overhangs, and pitch, but without wall-area, roof-area, or sheet-area measurements.
+- Expected: the dialog does not ask for wall or roof surface area or sheet coverage; it derives wall area from perimeter × wall height and roof area from overhang-adjusted plan area × pitch factor. Both calculations use standard 4 × 8 ft sheets (32 ft²/sheet), independent of any saved sheet-area measurement.
 
 **Table content sizing**
 
 - Populate the Review and Estimate tables with headers and cell content wider than the default column widths.
 - Expected: columns resize to fit content, headers and cell text are not elided, and horizontal pixel scrolling is available when the table exceeds the window.
+
+**Measurement evidence**
+
+- Add a manual measurement without entering evidence; verify its source-page field starts blank but is required, and an AI candidate still has its evidence field.
+- Choose two different measurement presets in succession.
+- Expected: the auto-filled measurement name and unit update to match the newly selected preset.
+- Provide an AI response with an overly long evidence note.
+- Expected: manual entry saves without evidence after a source page is entered, while AI evidence remains visible and is shortened to a concise note.
 
 **PDF export**
 
@@ -465,16 +475,20 @@ For each validation case, record the inputs entered, the observed result, and th
 
 ### Edge and failure cases
 
-- If required plan details are missing, conflicting, illegible, or uncertain, do not invent dimensions or quantities. Return incomplete line items and ask clear clarification questions.
-- If a countable base quantity is fractional, round it up before applying waste; round final piece and sheet quantities up again. Keep continuous quantities precise to at most two displayed decimals.
-- For an unsupported or corrupt PDF, PNG, or JPEG, show a clear import error, preserve the project, and do not create an estimate.
-- With Copilot unavailable or network access disabled, preserve existing project data and report that an estimate cannot be generated; do not fall back to local estimating calculations. The application must not transmit plan or project data unless the estimator has explicitly approved the selected pages.
-- If the user is not signed in to Copilot CLI, show a clear sign-in error with the `copilot login` command.
+- Reject zero or negative dimensions, spacing, sheet dimensions, and waste factors below zero; report the invalid field with its unit.
+- Reject metric inputs in the MVP, including values labeled in meters, centimeters, square meters, or cubic meters, and request a US customary value.
+- If a required input is missing, conflicting, or uncertain, return an incomplete line item with no final quantity and request estimator clarification.
+- If an opening area is greater than the containing wall or roof area, reject the calculation as inconsistent rather than returning a negative quantity.
+- If a count divides evenly into whole pieces or sheets, do not add an unnecessary pre-waste piece; still apply the configured waste rule and final ceiling operation.
+- For an unsupported or corrupt PDF, PNG, or JPEG, show a clear import error, preserve the project and confirmed inputs, and do not create a successful estimate.
+- With Copilot unavailable or network access disabled, allow manual confirmed inputs and deterministic calculation. The application must not transmit plan or project data unless the estimator has explicitly approved selected pages.
+- If the user is not signed in to Copilot CLI, show a clear sign-in error with the `copilot login` command and keep manual measurement entry usable.
 - Default to `auto` model selection so accounts with limited model access can use an eligible model; if a configured specific model is unavailable, report the model error and let the estimator select `auto`.
-- If the Copilot SDK cannot be imported by the active Python interpreter, show that interpreter and the exact command to install the application requirements for it.
-- If a Copilot response is malformed, contains unsupported units or groups, or references an unapproved page, reject the response and preserve the previous project estimate.
-- Save a successful response as a draft with all returned source references and clarifications; restore it when reopening the project. Re-running analysis only replaces the current estimate after the new response has been validated and saved successfully.
-- Prevent finalization and export until all line items are complete, individually reviewed, and all clarifications are resolved. Cancelled or failed requests must not create or replace an estimate.
+- If the Copilot SDK cannot be imported by the active Python interpreter, show that interpreter and the exact command to install the application requirements for it; keep manual measurement entry usable.
+- If a Copilot response is malformed, unsupported, or does not contain validated US customary values, keep it unconfirmed and report a review-needed or extraction-failure state rather than silently changing confirmed inputs.
+- Let the estimator map candidate or manually entered dimensions to supported calculation dimensions, suggesting a role from clear measurement names. Candidate dimensions require explicit source verification before they can be used. Convert compatible US customary units to the calculation unit and reject incompatible units.
+- When calculating, let the estimator select any combination of concrete slab, wall framing, wall sheathing, and roof sheathing. Show confirmed dimensions already available and prompt for missing dimensions, including values such as wall height, stud spacing, roof overhang, or roof pitch when absent from the plans. Calculate wall-sheathing area from the confirmed exterior wall lengths and wall height, and roof-sheathing area from confirmed footprint dimensions, overhangs, and pitch, using standard 4 × 8 ft sheets; never request wall area, roof area, or sheet coverage from the estimator. Save estimator-specified values as confirmed project measurements. Cancelling must not create or replace an estimate.
+- After calculation, show actual quantities, assumptions, and source references for every selected type, save the estimate as a draft, and restore it when reopening the project. Editing or removing a confirmed dimension makes the estimate stale and prevents finalization or export until recalculation. Finalizing changes and persists the status without recalculating or replacing the estimate.
 
 ## Look and Feel
 
@@ -518,11 +532,11 @@ For each validation case, record the inputs entered, the observed result, and th
 ### Estimate screen composition
 
 - Place a concise estimate summary above the detailed results.
-- Organize AI line items in grouped tables for concrete, wood framing, and sheathing/board materials.
-- When AI returns no supported quantities, show an explicit empty state with its clarification questions and guidance to select additional relevant pages and rerun the analysis.
-- Keep assumptions and AI-reported formula details available from each line item without displaying uploaded plan pages.
-- Make incomplete and clarification-needed items easy to distinguish from complete quantities awaiting estimator review.
-- Keep disabled estimate actions visually distinct in both themes and show an always-visible hint explaining what is required to review, finalize, or export.
+- Organize line items in grouped tables for concrete, wood framing, cold-formed steel, and sheathing/board materials.
+- When recalculation produces no supported result lines, show an explicit empty-state explanation and guidance to review measurement names, values, units, and confirmation status.
+- Keep assumptions and calculation details available from the related line item without displaying uploaded plan pages.
+- Make incomplete and clarification-needed items easy to distinguish from confirmed quantities.
+- Keep disabled estimate actions visually distinct in both themes and show an always-visible hint explaining what is required to recalculate, finalize, or export.
 
 ### Icons and controls
 
@@ -531,8 +545,8 @@ For each validation case, record the inputs entered, the observed result, and th
 
 ### Processing feedback
 
-- Show one overall progress bar for the active operation with concise status text; provide a clearly labeled cancel action for local page preparation or an approved AI estimate request.
-- During AI estimating, indicate request progress and clearly show completion, cancellation, or failure. Preserve the existing estimate if the request fails.
+- Show one overall progress bar for the active operation with concise status text; provide a clearly labeled cancel action for local page preparation or an approved API analysis request.
+- During estimate recalculation, indicate the current step (loading confirmed measurements, calculating quantities, or saving the estimate), then clearly show completion or failure. Reset the bar when inputs change.
 - Do not use a multi-stage timeline or per-page progress display.
 - Clearly distinguish completed processing from cancellation or failure.
 
@@ -548,11 +562,11 @@ This section records the design review decisions made for the short-term MVP and
 
 | Design review suggestion | Decision and specification update |
 | --- | --- |
-| Make implementation rules explicit. | Added an **Implementation rules** subsection under calculation and review rules. It requires AI-produced quantities to include formulas and units, preserves uncertainty as incomplete work, and prevents incomplete estimates from being finalized. |
+| Make implementation rules explicit. | Added an **Implementation rules** subsection under calculation and review rules. It requires confirmed inputs, records formulas and units, and prevents incomplete calculations from being finalized. |
 | Round up fractional quantities. | Added explicit ceiling rules for countable order quantities. Base piece and sheet counts round up before waste, and final post-waste counts round up again. Continuous quantities retain precision and display to a maximum of two decimal places. |
 | Ask the estimator about opening framing. | Added required estimator inputs for opening type, dimensions, king studs, jack/trimmer studs, header, sill, and cripple studs. The application must not infer opening framing or design headers. |
 | Resolve the stair calculation method. | Deferred. The existing approximate stair formula remains in the specification for discussion, but the group will select and define the final method later. Stair calculations should remain reviewable and should not be treated as a finalized design decision yet. |
-| Change AI estimating responsibility. | The Copilot SDK receives only explicitly approved selected page images. The AI returns draft material quantities for concrete, wood framing, and sheathing/board materials; the app validates the response and requires estimator review before finalization. |
+| Replace local AI extraction. | Replaced the local model runtime with an optional GitHub Copilot SDK workflow. The app sends only explicitly approved selected page images, receives candidate observations, and requires estimator verification before any value is confirmed or used for calculation. |
 | Let the estimator verify plans externally. | Replaced the embedded-plan restriction with an external-viewer workflow. The application does not display plans internally but can open the source PDF or image in the operating system viewer using the source-page reference when supported. |
 | Use only the Imperial system. | Updated inputs and calculation rules to require US customary units for the MVP and removed metric input support from the initial scope. |
 | Limit displayed precision. | Added a maximum of two decimal places for lengths, areas, volumes, and board feet, with units shown on every displayed quantity. |
@@ -560,7 +574,7 @@ This section records the design review decisions made for the short-term MVP and
 | Add the full estimate data model now. | Deferred. The initial project will establish the working application before the group formalizes the complete estimate data model. |
 | Save results and calculations to a file. | Deferred as a possible later feature. The MVP still supports the currently specified PDF and CSV export behavior, but a richer calculation-file format is not part of this review update. |
 | Complete export-parity rules now. | Deferred until the application produces an initial export that the group can inspect. Existing requirements for matching finalized estimates remain in place. |
-| Address additional hardening and long-term concerns. | Deferred for this one-week project. The team will focus first on import, AI-generated quantity estimates, estimator review, external plan verification, and estimate presentation. |
+| Address additional hardening and long-term concerns. | Deferred for this one-week project. The team will focus first on import, review, deterministic calculations, external plan verification, and estimate presentation. |
 
 ## Team workflow
 
@@ -568,15 +582,15 @@ The team will use the following primary ownership model. A primary owner leads i
 
 | Area | Primary owner | Responsibilities | Collaborators and handoffs |
 | --- | --- | --- | --- |
-| Online plan estimating | Thane | Configure the Copilot SDK and Copilot CLI runtime, prepare approved selected pages, send only approved images and the estimating prompt, and validate structured quantity estimates and source references. | Nathan displays consent, progress, results, and review states. Ryan verifies unselected pages are excluded and estimates remain drafts until reviewed. |
+| Online plan analysis | Thane | Configure the Copilot SDK and Copilot CLI runtime, prepare approved selected pages, send only approved images and the extraction prompt, and convert valid responses into unconfirmed candidate observations. | Nathan displays consent, progress, results, and review states. Ryan verifies unselected pages are excluded and no response is confirmed automatically. |
 | Plan import and page preparation | Thane | Import multi-page PDFs and PNG/JPEG images; preserve PDF page order; support estimator image ordering; detect unsupported, unreadable, or corrupt inputs; preserve confirmed project data when preparation fails. | Nathan provides upload and preparation screens. Ryan verifies import and error cases. |
-| AI estimate review | Thane | Return complete and incomplete material line items with source-page references, units, assumptions, waste, and clarification questions; leave every quantity unreviewed. | Nathan presents line items and review controls. Ryan verifies missing-value behavior and finalization blocking. |
+| Manual measurement entry | Thane | Preserve source-page references for estimator-entered measurements without requiring evidence notes; retain concise evidence notes for AI candidates; prevent uncertain values from being treated as confirmed; support manual entry and clarification. | Nathan presents measurements and clarification requests. Ryan verifies missing-value behavior. |
 | Desktop project UI and application shell | Nathan | Build the PySide6 desktop shell, persistent sidebar, project/upload/processing/review/estimate navigation, light/dark theme switch, and persistent theme choice. | Thane supplies processing states and measurement data. Ryan validates usability and navigation behavior. |
-| Project and estimate review UI | Nathan | Display AI quantities, page references, units, assumptions, clarification requests, incomplete states, and persisted per-line review controls without displaying uploaded plans in the app. | Thane supplies validated estimate lines. Ryan validates review and finalization behavior. |
-| Estimate presentation | Nathan | Build the estimate summary and grouped concrete, wood framing, and sheathing/board tables; show base quantity, waste, final quantity, units, assumptions, source page, and review status. | Thane provides AI estimate results. Ryan checks display accuracy and unit labels. |
-| AI quantity estimating and response validation | Thane | Prompt the model with the US customary units, material scope, formulas, fixed MVP waste factors, count rounding rules, and incomplete-input behavior; validate returned quantity fields, units, groups, and approved-page references without recalculating. | Nathan builds draft review and result surfaces. Ryan verifies acceptance examples, response safeguards, and formula/assumption display. |
+| Project and estimate review UI | Nathan | Display measurements, page references, evidence, editable values, clarification requests, calculation inputs, incomplete states, and recalculate controls without displaying uploaded plans in the app. | Thane supplies normalized measurements and incomplete state. Ryan validates editing and recalculation behavior. |
+| Estimate presentation | Nathan | Build the estimate summary and grouped concrete, wood framing, cold-formed steel, and sheathing/board tables; show base quantity, waste, final quantity, units, assumptions, source page, and review status. | Thane provides calculation results and formulas. Ryan checks display accuracy and unit labels. |
+| Deterministic calculation engine | Thane | Implement the US customary unit rules, concrete, wood, cold-formed steel, and sheet calculations; apply fixed MVP waste factors; retain full precision; round pieces and sheets correctly; mark missing inputs as incomplete. | Nathan builds edit and result surfaces. Ryan verifies every acceptance calculation and formula display. |
 | Local project persistence | Thane | Implement the SQLite project lifecycle, persist projects and estimates, preserve drafts and confirmed inputs, store exports metadata, and support project deletion with associated-file cleanup after confirmation. | Nathan provides explicit save/delete and warning interactions. Ryan validates reopen and deletion behavior. |
-| PDF and CSV export | Nathan | Generate exports that match the finalized in-app estimate, including units, waste factors, assumptions, source pages, and review status; surface export failures clearly. | Thane provides validated AI estimate data. Ryan performs export parity checks. |
+| PDF and CSV export | Nathan | Generate exports that match the finalized in-app estimate, including units, waste factors, assumptions, source pages, and review status; surface export failures clearly. | Thane provides finalized calculation data. Ryan performs export parity checks. |
 | Failure reporting and local-first behavior | Nathan | Present unsupported/corrupt file, unreadable page, page-preparation, Copilot sign-in/runtime/network/timeout/response, storage, and export errors clearly while preserving project state. | Thane implements recovery behavior. Ryan verifies errors do not report failed operations as successful. |
 | Project deletion and external plan viewing | Nathan | Add confirmed project-deletion controls and external PDF/image viewer integration using source-page references when supported. | Thane supplies project file locations and source references. Ryan verifies confirmation and file cleanup. |
 | Acceptance testing and quality validation | Ryan | Lead the test plan, acceptance-case execution, regression checks, unit-label review, cross-screen/export parity checks, and finalization safeguards; report defects with reproducible steps and responsible owner. | Thane and Nathan fix defects in their respective areas and rerun affected checks. |
@@ -588,19 +602,22 @@ The team will use the following primary ownership model. A primary owner leads i
 | --- | --- | --- |
 | Create the local project and open-project workflow | Nathan | Estimator can create/open a local project and the application restores persisted draft and confirmed data. |
 | Import a multi-page PDF or PNG/JPEG set and preserve plan order | Thane | Accepted files import successfully, PDF order is preserved, images can be arranged, and unsupported/corrupt files show clear errors. |
-| Estimate selected plan pages with the online API | Thane | The estimator selects pages and explicitly approves the exact page list; only approved images are sent through the Copilot SDK using the user's Copilot CLI sign-in, and validated material quantity results enter the project as an unconfirmed draft. |
+| Analyze selected plan pages with the online API | Thane | The estimator selects pages and explicitly approves the exact page list; only approved images are sent through the Copilot SDK using the user's Copilot CLI sign-in, and returned values enter Review only as unconfirmed candidates. |
 | Show processing progress and cancellation | Nathan | One overall progress bar, status text, and cancel action clearly show completion, cancellation, or failure. |
-| Review AI-generated quantities, units, sources, and assumptions | Nathan | Every draft estimate line shows returned quantities and units, source pages, assumptions, waste, and a persisted review control. |
+| Enter or confirm US customary measurement inputs | Nathan | Review controls accept feet, inches, and applicable quantities and preserve unit normalization for calculations. |
+| Review measurements, evidence, source pages, and clarifications | Nathan | Every entered or edited value shows source page, unit, evidence, and resolved or incomplete status. |
+| Edit confirmed measurements and rerun calculations | Nathan | Editing invalidates affected results, recalculation uses confirmed inputs, and the inputs/formula remain visible. |
 | Prevent finalization with missing or uncertain inputs | Thane | Missing or uncertain required values remain incomplete and cannot be finalized unless explicitly resolved or excluded. |
-| Estimate concrete quantities | Thane | The AI returns supported concrete volumes, units, source pages, formulas/assumptions, and the fixed 3% waste factor without inventing missing dimensions. |
-| Estimate wood framing and board feet | Thane | The AI returns supported framing, piece counts, and board-foot quantities with sources, assumptions, and the fixed 5% waste factor. |
-| Estimate sheathing and board materials | Thane | The AI derives supported wall, roof, and floor quantities from approved plan pages, uses supported sheet units and the fixed 5% waste factor, and asks about missing information. |
-| Build grouped estimate presentation | Nathan | Concrete, wood framing, and sheathing/board items are grouped with complete quantity, unit, waste, assumption, source, and status fields. |
+| Implement concrete volume calculations | Thane | Slab, footing, wall, column, stair, and triangular quantities follow the specified formulas and US unit conversions. |
+| Implement wood framing calculations | Thane | Board feet, studs, plates, openings, joists, rafters, blocking, and applicable waste follow the specification. |
+| Implement cold-formed steel calculations | Thane | Member interpretation, counts, track, bracing, joists, sheathing, fasteners, weight, and fixed MVP waste rules are implemented. |
+| Implement sheathing and board calculations | Thane | Wall, gable, roof, floor, sheet-size, pitch-factor, opening, and waste calculations follow the specified formulas. |
+| Build grouped estimate presentation | Nathan | Concrete, wood framing, cold-formed steel, and sheathing/board items are grouped with complete quantity, unit, waste, assumption, source, and status fields. |
 | Export finalized PDF and CSV reports | Nathan | PDF and CSV exports match the finalized in-app estimate and contain all required fields and units. |
 | Support light and dark themes | Nathan | Theme switch is readable, in-app, and remembered between sessions. |
 | Preserve and delete local projects | Thane | Closing/reopening preserves projects; confirmed deletion removes database records, imported plans, and generated exports. |
 | Report failures and preserve project data | Nathan | Corrupt files, unreadable pages, preparation, API, storage/export failures, and cancellations are explicit and never presented as success. |
-| Prevent local calculation fallback | Thane | If Copilot or the network is unavailable, the application reports the failure and preserves project data instead of producing local quantities. |
+| Support manual entry and calculation | Thane | Estimators can enter measurements manually and produce deterministic estimates without Copilot or an internet connection. |
 | Run the acceptance cases and final review | Ryan | All acceptance criteria have an executed check, recorded result, and resolved defect or explicit unresolved status. |
 
 ### Decision and escalation workflow

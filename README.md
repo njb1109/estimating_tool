@@ -2,17 +2,17 @@
 
 ## What the app does
 
-The Residential Construction Estimating Tool is a local single-user desktop application for residential construction estimators at contracting companies. It accepts multi-page PDF or PNG/JPEG plan sets, lets estimators choose and explicitly approve pages for GitHub Copilot analysis, and saves AI-generated draft quantities for concrete, wood framing (including board feet), and sheathing/board materials. Estimators review the quantities, units, source pages, assumptions, and waste factors before finalizing and exporting.
+The Residential Construction Estimating Tool is a local single-user desktop application for residential construction estimators at contracting companies. It accepts multi-page PDF or PNG/JPEG plan sets, lets estimators review and confirm measurements, optionally analyzes selected pages through GitHub Copilot with explicit consent, calculates structural material quantities, and exports finalized estimates.
 
-The app validates the AI response structure and supported US customary units but does not calculate or adjust material quantities locally. It does not estimate material costs, perform structural design, approve code compliance, or replace professional judgment. Estimates require an authenticated Copilot CLI session and network access.
+The application supports concrete slabs, wood framing, wall and roof sheathing, and related confirmed dimensions. It does not estimate material costs, perform structural design, approve code compliance, or replace professional judgment. Copilot observations remain unconfirmed until an estimator verifies and maps them to a supported measurement.
 
 ## How to run it
 
 ### Requirements
 
 - Python 3
-- Internet access for AI plan estimating
-- An authenticated GitHub Copilot CLI session
+- Internet access only when optional Copilot plan analysis is used
+- An authenticated GitHub Copilot CLI session for optional plan analysis
 
 Install the application packages from the project root:
 
@@ -23,7 +23,7 @@ python -m pip install -r requirements.txt
 The required packages are:
 
 - `PySide6` - desktop user interface
-- `microsoft-copilot-sdk` - consent-gated AI material estimating from approved plan pages
+- `microsoft-copilot-sdk` - optional consent-gated plan-image analysis
 
 Start the application:
 
@@ -31,7 +31,7 @@ Start the application:
 python main.py
 ```
 
-Projects, AI-generated draft and finalized estimates, and plan notes are stored locally in SQLite. If Copilot is unavailable, the app reports the failure and preserves project data; it does not fall back to local calculations.
+Projects, confirmed measurements, estimates, and notes are stored locally in SQLite. Manual measurement entry and deterministic calculation remain usable when Copilot is unavailable.
 
 ## Team contributions
 

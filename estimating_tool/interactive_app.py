@@ -8,21 +8,31 @@ from threading import Event
 
 from PySide6.QtCore import QMarginsF, Qt, QSettings, QThread, Signal
 from PySide6.QtGui import (
-    QFont, QPageLayout, QPageSize, QPdfWriter, QTextDocument,
+    QDoubleValidator, QFont, QPageLayout, QPageSize, QPdfWriter, QTextDocument,
 )
 from PySide6.QtWidgets import (
-    QApplication, QAbstractItemView, QDialog, QDialogButtonBox,
+    QApplication, QAbstractItemView, QComboBox, QDialog, QDialogButtonBox,
     QHBoxLayout, QHeaderView, QLabel, QCheckBox, QLineEdit, QMainWindow, QProgressBar,
     QListWidget, QListWidgetItem, QPushButton, QStackedWidget, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget, QFileDialog, QMessageBox, QFormLayout,
     QScrollArea,
 )
 
+from estimating_tool.estimates import (
+    DIMENSION_DEFINITIONS,
+    ESTIMATE_REQUIREMENTS,
+    ESTIMATE_TYPES,
+    canonicalize_dimensions,
+    calculate_selected_estimates,
+    missing_estimate_dimensions,
+    normalize_dimension_value,
+    suggest_dimension_key,
+)
 from estimating_tool.plan_analysis import (
     DEFAULT_MODEL,
     PlanAnalysisError,
     prepare_plan_page,
-    request_copilot_estimate,
+    request_copilot_candidates,
 )
 from estimating_tool.plan_metadata import format_file_size, get_plan_page_count
 from estimating_tool.project_store import ProjectStore
@@ -50,8 +60,7 @@ class CopilotConsentDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
             "Only the prepared pages listed below will be sent to GitHub Copilot "
-            f"using model {model} to estimate structural material quantities. "
-            "No other project files or pages will be sent."
+            f"using model {model}. No other project files or pages will be sent."
         ))
         layout.addWidget(QLabel(
             "Review the complete list before choosing to send:"
@@ -111,7 +120,7 @@ class AnalysisWorker(QThread):
             self.cancelled.emit()
             return
         try:
-            estimate = request_copilot_estimate(self.pages, self.model)
+            candidates = request_copilot_candidates(self.pages, self.model)
         except PlanAnalysisError as error:
             if self.cancel_requested.is_set():
                 self.cancelled.emit()
@@ -121,7 +130,266 @@ class AnalysisWorker(QThread):
         if self.cancel_requested.is_set():
             self.cancelled.emit()
             return
-        self.completed.emit(self.project_id, estimate)
+        self.completed.emit(self.project_id, candidates)
+
+
+class MeasurementReviewDialog(QDialog):
+    def __init__(self, measurement=None, parent=None, requires_verification=False):
+        super().__init__(parent)
+        self.setWindowTitle(
+            "Review measurement" if measurement else "Add confirmed measurement"
+        )
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        self.dimension_combo = QComboBox()
+        self.dimension_combo.addItem("Choose a calculation dimension", "")
+        for key, (label, unit) in DIMENSION_DEFINITIONS.items():
+            self.dimension_combo.addItem(f"{label} ({unit})", key)
+        form.addRow("Use this measurement as:", self.dimension_combo)
+
+        self.name_edit = QLineEdit()
+        self.value_edit = QLineEdit()
+        self.value_edit.setValidator(
+            QDoubleValidator(0.0, 10000000.0, 6, self.value_edit)
+        )
+        self.unit_edit = QLineEdit()
+        self.source_edit = QLineEdit()
+        self.evidence_edit = QLineEdit()
+        self.evidence_is_required = (
+            requires_verification
+            or (
+                measurement is not None
+                and measurement.get("source_page") != "Manual input"
+                and bool(measurement.get("evidence"))
+            )
+        )
+        self._autofilled_name = None
+        self._autofilled_unit = None
+        form.addRow("Measurement name:", self.name_edit)
+        form.addRow("Value:", self.value_edit)
+        form.addRow("Unit (use the unit shown for the dimension):", self.unit_edit)
+        form.addRow("Source page:", self.source_edit)
+        if self.evidence_is_required:
+            form.addRow("Evidence:", self.evidence_edit)
+        layout.addLayout(form)
+        layout.addWidget(QLabel(
+            "Only confirmed dimensions are used in estimates. Values are converted "
+            "to the selected dimension's unit."
+        ))
+        self.verification = None
+        if requires_verification:
+            self.verification = QCheckBox(
+                "I checked this value against the source plan and confirm it."
+            )
+            layout.addWidget(self.verification)
+        self.dimension_combo.currentIndexChanged.connect(self._fill_dimension_hint)
+        if measurement:
+            self.name_edit.setText(measurement["name"])
+            self.value_edit.setText(str(measurement["value"]))
+            self.unit_edit.setText(measurement["unit"])
+            self.source_edit.setText(measurement["source_page"])
+            self.evidence_edit.setText(measurement["evidence"])
+            dimension_key = (
+                measurement.get("dimension_key")
+                or suggest_dimension_key(measurement["name"])
+            )
+            index = self.dimension_combo.findData(dimension_key)
+            self.dimension_combo.setCurrentIndex(index)
+        else:
+            self.source_edit.clear()
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self._accept_if_valid)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def _fill_dimension_hint(self):
+        key = self.dimension_combo.currentData()
+        if not key:
+            return
+        name, unit = DIMENSION_DEFINITIONS[key]
+        current_name = self.name_edit.text().strip()
+        if not current_name or current_name == self._autofilled_name:
+            self.name_edit.setText(name)
+            self._autofilled_name = name
+        else:
+            self._autofilled_name = None
+        current_unit = self.unit_edit.text().strip()
+        if not current_unit or current_unit == self._autofilled_unit:
+            self.unit_edit.setText(unit)
+            self._autofilled_unit = unit
+        else:
+            self._autofilled_unit = None
+
+    def measurement(self):
+        if self.verification is not None and not self.verification.isChecked():
+            raise ValueError(
+                "Review the source plan and confirm the candidate before using it."
+            )
+        dimension_key = self.dimension_combo.currentData()
+        if not dimension_key:
+            raise ValueError("Choose what calculation dimension this value represents.")
+        name = self.name_edit.text().strip()
+        source_page = self.source_edit.text().strip()
+        evidence = self.evidence_edit.text().strip()
+        if (
+            not name or not source_page
+            or (self.evidence_is_required and not evidence)
+        ):
+            if self.evidence_is_required:
+                raise ValueError(
+                    "Measurement name, source page, and evidence are required."
+                )
+            raise ValueError("Measurement name and source page are required.")
+        value, unit = normalize_dimension_value(
+            self.value_edit.text(), self.unit_edit.text(), dimension_key
+        )
+        if value == 0 and dimension_key not in {"roof_overhang_ft", "pitch_rise_in"}:
+            raise ValueError(
+                f"{DIMENSION_DEFINITIONS[dimension_key][0]} must be greater than zero."
+            )
+        return {
+            "dimension_key": dimension_key,
+            "name": name,
+            "value": value,
+            "unit": unit,
+            "source_page": source_page,
+            "evidence": evidence if self.evidence_is_required else "",
+        }
+
+    def _accept_if_valid(self):
+        try:
+            self.measurement()
+        except ValueError as error:
+            QMessageBox.warning(self, "Invalid measurement", str(error))
+            return
+        self.accept()
+
+
+class EstimateInputDialog(QDialog):
+    def __init__(self, measurements, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Choose estimate types")
+        self.confirmed_measurements = canonicalize_dimensions(measurements)
+        self.manual_values = {}
+        self.checkboxes = {}
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(
+            "Select the estimate types you need. Confirmed plan dimensions are "
+            "reused; enter any missing values below."
+        ))
+        for estimate_type in ESTIMATE_TYPES:
+            missing = missing_estimate_dimensions(estimate_type, measurements)
+            label = f"{estimate_type} — ready" if not missing else (
+                f"{estimate_type} — missing: {', '.join(missing)}"
+            )
+            checkbox = QCheckBox(label)
+            checkbox.toggled.connect(self._update_missing_dimensions)
+            self.checkboxes[estimate_type] = checkbox
+            layout.addWidget(checkbox)
+
+        self.missing_summary = QLabel("Select estimate types to see missing dimensions.")
+        layout.addWidget(self.missing_summary)
+        self.missing_panel = QWidget()
+        self.missing_form = QFormLayout(self.missing_panel)
+        layout.addWidget(self.missing_panel)
+        self.missing_fields = {}
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        self.accept_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        buttons.accepted.connect(self._accept_if_valid)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def selected_types(self):
+        return [
+            estimate_type for estimate_type, checkbox in self.checkboxes.items()
+            if checkbox.isChecked()
+        ]
+
+    def _update_missing_dimensions(self):
+        for key, field in self.missing_fields.items():
+            self.manual_values[key] = field.text()
+        while self.missing_form.rowCount():
+            self.missing_form.removeRow(0)
+
+        selected_types = self.selected_types()
+        missing_keys = []
+        for estimate_type in selected_types:
+            for key in ESTIMATE_REQUIREMENTS[estimate_type]:
+                if (
+                    estimate_type == "Wall framing"
+                    and key == "footprint_length_ft"
+                    and "footprint_width_ft" in self.confirmed_measurements
+                ):
+                    continue
+                if (
+                    key not in self.confirmed_measurements
+                    and key not in missing_keys
+                ):
+                    missing_keys.append(key)
+
+        self.missing_fields = {}
+        if not selected_types:
+            self.missing_summary.setText(
+                "Select estimate types to see missing dimensions."
+            )
+            return
+        if not missing_keys:
+            self.missing_summary.setText(
+                "All required dimensions are confirmed in Review."
+            )
+            return
+
+        self.missing_summary.setText(
+            "These dimensions are not confirmed in the plans. Enter the values "
+            "you want the estimate to use:"
+        )
+        for key in missing_keys:
+            label, unit = DIMENSION_DEFINITIONS[key]
+            field = QLineEdit(self.manual_values.get(key, ""))
+            field.setPlaceholderText("Enter value")
+            field.setValidator(QDoubleValidator(0.0, 10000000.0, 6, field))
+            self.missing_fields[key] = field
+            self.missing_form.addRow(f"{label} ({unit})", field)
+
+    def manual_dimensions(self):
+        dimensions = {}
+        for key, field in self.missing_fields.items():
+            text = field.text().strip()
+            label, unit = DIMENSION_DEFINITIONS[key]
+            if not text:
+                raise ValueError(f"Enter {label.lower()} ({unit}).")
+            value, _unit = normalize_dimension_value(text, unit, key)
+            if value == 0 and key not in {
+                "roof_overhang_ft", "pitch_rise_in",
+            }:
+                raise ValueError(f"{label} must be greater than zero.")
+            dimensions[key] = value
+        return dimensions
+
+    def _accept_if_valid(self):
+        selected_types = self.selected_types()
+        if not selected_types:
+            QMessageBox.warning(
+                self, "No estimate types selected",
+                "Select at least one estimate type.",
+            )
+            return
+        try:
+            dimensions = dict(self.confirmed_measurements)
+            dimensions.update(self.manual_dimensions())
+            calculate_selected_estimates(selected_types, dimensions)
+        except ValueError as error:
+            QMessageBox.warning(self, "Missing estimate dimensions", str(error))
+            return
+        self.accept()
 
 
 class EstimatingApp(QMainWindow):
@@ -133,6 +401,8 @@ class EstimatingApp(QMainWindow):
         self.settings = QSettings("CCE270", "EstimatingTool")
         self.current_project_id = None
         self.selected_project_id = None
+        self.saved_estimate = False
+        self.measurements_changed = False
         self.plan_files = []
         self.analysis_worker = None
 
@@ -280,7 +550,7 @@ class EstimatingApp(QMainWindow):
         self.choose_files_button.setObjectName("chooseFilesButton")
         self.process_button = QPushButton("Prepare Plans Locally")
         self.process_button.setObjectName("processPlansButton")
-        self.analyze_button = QPushButton("Estimate from Selected Pages")
+        self.analyze_button = QPushButton("Analyze Selected Pages")
         self.analyze_button.setObjectName("analyzePagesButton")
         self.copilot_settings_button = QPushButton("Copilot Settings")
         self.copilot_settings_button.setObjectName("copilotSettingsButton")
@@ -316,18 +586,17 @@ class EstimatingApp(QMainWindow):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(28, 24, 28, 24)
         layout.setSpacing(10)
-        layout.addWidget(self._page_title("Review AI estimate"))
+        layout.addWidget(self._page_title("Review measurements"))
 
         hint = QLabel(
-            "Review every AI-generated quantity, unit, source page, and assumption. "
-            "The application does not calculate or adjust these quantities."
+            "Confirm or add dimensions and assign each a calculation dimension. "
+            "Only confirmed values are used to calculate estimates."
         )
         layout.addWidget(hint)
 
-        self.review_table = QTableWidget(0, 9)
+        self.review_table = QTableWidget(0, 7)
         self.review_table.setObjectName("reviewTable")
-        headers = ["Group", "Item", "Base quantity", "Waste", "Final quantity",
-                   "Unit", "Source page", "Assumptions", "Review status"]
+        headers = ["Measurement", "Value", "Unit", "Source page", "Evidence", "Status", "Action"]
         self.review_table.setHorizontalHeaderLabels(headers)
         self.review_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.review_table.horizontalHeader().setMinimumHeight(30)
@@ -338,10 +607,17 @@ class EstimatingApp(QMainWindow):
         layout.addWidget(self.review_table, 1)
 
         row = QHBoxLayout()
+        self.add_measurement_button = QPushButton("Add Confirmed Measurement")
         self.open_plan_button = QPushButton("Open Source Plan")
+        self.calculate_button = QPushButton("Calculate")
+        self.calculate_button.setObjectName("calculateButton")
+        self.add_measurement_button.clicked.connect(self.add_measurement)
         self.open_plan_button.clicked.connect(self.open_source_plan)
+        self.calculate_button.clicked.connect(self.calculate)
+        row.addWidget(self.add_measurement_button)
         row.addWidget(self.open_plan_button)
         row.addStretch()
+        row.addWidget(self.calculate_button)
         layout.addLayout(row)
         return page
 
@@ -352,7 +628,7 @@ class EstimatingApp(QMainWindow):
         layout.setSpacing(10)
         layout.addWidget(self._page_title("Estimate"))
 
-        self.estimate_summary = QLabel("No AI estimate has been generated.")
+        self.estimate_summary = QLabel("No estimate calculated.")
         self.estimate_summary.setObjectName("estimateSummary")
         layout.addWidget(self.estimate_summary)
 
@@ -375,9 +651,7 @@ class EstimatingApp(QMainWindow):
         self.export_pdf_button = QPushButton("Export PDF")
         self.export_csv_button = QPushButton("Export CSV")
         self.finalize_button = QPushButton("Finalize Estimate")
-        self.export_hint = QLabel(
-            "Review every line and resolve all clarification questions before finalizing."
-        )
+        self.export_hint = QLabel("Resolve every required input before finalizing or exporting.")
         self.export_hint.setObjectName("exportHint")
         self.export_pdf_button.clicked.connect(lambda: self.export_estimate("pdf"))
         self.export_csv_button.clicked.connect(lambda: self.export_estimate("csv"))
@@ -388,8 +662,7 @@ class EstimatingApp(QMainWindow):
         row.addWidget(self.finalize_button)
         layout.addWidget(self.export_hint)
         layout.addLayout(row)
-        self.empty_state.setWordWrap(True)
-        self.set_estimate_actions()
+        self.set_estimate_actions(False)
         return page
 
     def navigate(self, name):
@@ -444,6 +717,7 @@ class EstimatingApp(QMainWindow):
         self.current_project_id = self.selected_project_id
         self._load_saved_estimate()
         self.load_project_files()
+        self.load_candidate_observations()
         self.navigate("Upload")
 
     def delete_project(self):
@@ -466,11 +740,13 @@ class EstimatingApp(QMainWindow):
                 self.plan_files = []
                 self.plan_list.setRowCount(0)
                 self.upload_hint.setText("Choose a project before uploading plans.")
-                self.review_table.setRowCount(0)
+                self.saved_estimate = False
+                self.measurements_changed = False
+                self.calculate_button.setText("Calculate")
                 self.estimate_table.setRowCount(0)
-                self.estimate_summary.setText("No AI estimate has been generated.")
+                self.estimate_summary.setText("No estimate calculated.")
                 self.empty_state.setText("")
-                self.set_estimate_actions()
+                self.set_estimate_actions(False)
             self.selected_project_id = None
             self.refresh_projects()
 
@@ -843,48 +1119,33 @@ class EstimatingApp(QMainWindow):
         self.analysis_worker.finished.connect(self.analysis_worker.deleteLater)
         self.analyze_button.setEnabled(False)
         self.cancel_button.setEnabled(True)
-        self.process_status.setText(
-            "Sending approved pages to GitHub Copilot for material estimating..."
-        )
+        self.process_status.setText("Sending approved pages to GitHub Copilot...")
         self.progress.setRange(0, 0)
         self.analysis_worker.start()
 
-    def _analysis_completed(self, project_id, estimate_result):
+    def _analysis_completed(self, project_id, candidates):
         self.analysis_worker = None
         self.progress.setRange(0, 100)
         self.progress.setValue(100)
         self.analyze_button.setEnabled(True)
         self.cancel_button.setEnabled(True)
         try:
-            self.store.save_estimate(
-                project_id,
-                estimate_result["items"],
-                status="draft",
-                clarifications=estimate_result["clarifications"],
-            )
+            self.store.add_candidate_observations(project_id, candidates)
         except (sqlite3.Error, ValueError) as error:
             self.progress.setValue(0)
-            self.process_status.setText("Unable to save the AI estimate.")
-            QMessageBox.critical(self, "Unable to save estimate", str(error))
+            self.process_status.setText("Unable to save candidate observations.")
+            QMessageBox.critical(self, "Unable to save analysis", str(error))
             return
         if self.current_project_id == project_id:
-            self._load_saved_estimate()
-            self.navigate("Estimate")
-        items = estimate_result["items"]
-        clarifications = estimate_result["clarifications"]
-        if items:
+            self.load_candidate_observations()
+        if candidates:
             self.process_status.setText(
-                f"AI estimate saved with {len(items)} line items. Review each line "
-                "before finalizing."
-            )
-        elif clarifications:
-            self.process_status.setText(
-                "AI could not produce complete quantities; review the clarification "
-                "questions before analyzing more pages."
+                f"Analysis complete: {len(candidates)} unconfirmed candidate "
+                "observations were saved to the originating project."
             )
         else:
             self.process_status.setText(
-                "No material quantities or clarification questions were returned."
+                "No visible measurements were found; manual entry remains available."
             )
 
     def _analysis_failed(self, message):
@@ -893,8 +1154,10 @@ class EstimatingApp(QMainWindow):
         self.progress.setValue(0)
         self.analyze_button.setEnabled(True)
         self.cancel_button.setEnabled(True)
-        self.process_status.setText("AI estimate failed; project data was preserved.")
-        QMessageBox.critical(self, "AI estimate failed", message)
+        self.process_status.setText(
+            "Copilot analysis failed; manual entry remains available."
+        )
+        QMessageBox.critical(self, "Copilot analysis failed", message)
 
     def _analysis_cancelled(self):
         self.analysis_worker = None
@@ -903,8 +1166,86 @@ class EstimatingApp(QMainWindow):
         self.analyze_button.setEnabled(True)
         self.cancel_button.setEnabled(True)
         self.process_status.setText(
-            "Operation cancelled; no AI estimate was saved."
+            "Operation cancelled; no candidate results were saved."
         )
+
+    def load_candidate_observations(self):
+        self.review_table.setRowCount(0)
+        if self.current_project_id is None:
+            return
+        for candidate in self.store.list_candidate_observations(self.current_project_id):
+            if candidate["status"] != "unconfirmed":
+                continue
+            row = self.review_table.rowCount()
+            self.review_table.insertRow(row)
+            status = "Unconfirmed"
+            if candidate["uncertainty_status"] == "uncertain":
+                status += "; uncertain"
+            if candidate["validation_error"]:
+                status += "; unit needs review"
+            values = (
+                candidate["name"],
+                candidate["value"],
+                candidate["unit"],
+                candidate["source_page"],
+                candidate["evidence"],
+                status,
+                "",
+            )
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                self.review_table.setItem(row, column, item)
+            self._set_review_actions(row, [
+                (
+                    "Review / confirm",
+                    lambda _checked=False, candidate_id=candidate["id"]:
+                        self.review_candidate(candidate_id),
+                )
+            ])
+        for measurement in self.store.list_measurements(self.current_project_id):
+            row = self.review_table.rowCount()
+            self.review_table.insertRow(row)
+            dimension_label = DIMENSION_DEFINITIONS[
+                measurement["dimension_key"]
+            ][0]
+            values = (
+                measurement["name"],
+                f"{measurement['value']:g}",
+                measurement["unit"],
+                measurement["source_page"],
+                measurement["evidence"],
+                f"Confirmed as {dimension_label}",
+                "",
+            )
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                self.review_table.setItem(row, column, item)
+            self._set_review_actions(row, [
+                (
+                    "Edit",
+                    lambda _checked=False, measurement_id=measurement["id"]:
+                        self.edit_measurement(measurement_id),
+                ),
+                (
+                    "Remove",
+                    lambda _checked=False, measurement_id=measurement["id"]:
+                        self.remove_measurement(measurement_id),
+                ),
+            ])
+        self.resize_review_table()
+
+    def _set_review_actions(self, row, actions):
+        container = QWidget()
+        layout = QHBoxLayout(container)
+        layout.setContentsMargins(2, 0, 2, 0)
+        layout.setSpacing(4)
+        for label, callback in actions:
+            button = QPushButton(label)
+            button.clicked.connect(callback)
+            layout.addWidget(button)
+        self.review_table.setCellWidget(row, 6, container)
 
     def cancel_operation(self):
         if self.analysis_worker is not None and self.analysis_worker.isRunning():
@@ -916,6 +1257,98 @@ class EstimatingApp(QMainWindow):
             return
         self.progress.setValue(0)
         self.process_status.setText("Operation cancelled.")
+
+    def add_measurement(self):
+        if self.current_project_id is None:
+            QMessageBox.information(
+                self, "No project", "Create or open a project before adding measurements."
+            )
+            return
+        dialog = MeasurementReviewDialog(parent=self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._save_review_measurement(dialog)
+
+    def review_candidate(self, candidate_id):
+        if self.current_project_id is None:
+            return
+        candidate = next(
+            (
+                item for item in self.store.list_candidate_observations(
+                    self.current_project_id
+                )
+                if item["id"] == candidate_id
+                and item["status"] == "unconfirmed"
+            ),
+            None,
+        )
+        if candidate is None:
+            return
+        candidate["dimension_key"] = ""
+        dialog = MeasurementReviewDialog(
+            candidate, self, requires_verification=True
+        )
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._save_review_measurement(dialog, candidate_id=candidate_id)
+
+    def edit_measurement(self, measurement_id):
+        if self.current_project_id is None:
+            return
+        measurement = next(
+            (
+                item for item in self.store.list_measurements(
+                    self.current_project_id
+                )
+                if item["id"] == measurement_id
+            ),
+            None,
+        )
+        if measurement is None:
+            return
+        dialog = MeasurementReviewDialog(measurement, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._save_review_measurement(
+                dialog, measurement_id=measurement_id
+            )
+
+    def _save_review_measurement(self, dialog, measurement_id=None,
+                                 candidate_id=None):
+        if self.current_project_id is None:
+            return
+        try:
+            values = dialog.measurement()
+            self.store.save_measurement(
+                self.current_project_id,
+                values["name"],
+                values["value"],
+                values["unit"],
+                values["source_page"],
+                values["evidence"],
+                values["dimension_key"],
+                measurement_id=measurement_id,
+                candidate_id=candidate_id,
+            )
+        except (ValueError, sqlite3.Error) as error:
+            QMessageBox.critical(self, "Unable to save measurement", str(error))
+            return
+        self.load_candidate_observations()
+        self._load_saved_estimate()
+
+    def remove_measurement(self, measurement_id):
+        if self.current_project_id is None:
+            return
+        answer = QMessageBox.question(
+            self, "Remove measurement",
+            "Remove this confirmed dimension from the project?",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.store.delete_measurement(self.current_project_id, measurement_id)
+        except (ValueError, sqlite3.Error) as error:
+            QMessageBox.critical(self, "Unable to remove measurement", str(error))
+            return
+        self.load_candidate_observations()
+        self._load_saved_estimate()
 
     def resize_review_table(self):
         self.review_table.resizeColumnsToContents()
@@ -930,38 +1363,77 @@ class EstimatingApp(QMainWindow):
         source_path = self.plan_list.item(row, 0).data(Qt.UserRole + 1)
         os.startfile(source_path)
 
-    def _load_saved_estimate(self):
-        estimate = (
-            self.store.get_estimate(self.current_project_id)
-            if self.current_project_id is not None else None
-        )
-        if estimate is None:
-            self.review_table.setRowCount(0)
-            self.estimate_table.setRowCount(0)
-            self.estimate_summary.setText("No AI estimate has been generated.")
-            self.empty_state.setText("")
-            self.set_estimate_actions()
+    def calculate(self):
+        if not self.current_project_id:
+            QMessageBox.information(self, "No project", "Create or open a project before calculating.")
             return
-        self._display_estimate(estimate)
+        confirmed_measurements = self.store.list_measurements(
+            self.current_project_id
+        )
+        dimensions = {
+            item["dimension_key"]: item["value"]
+            for item in confirmed_measurements
+        }
+        sources = {
+            item["dimension_key"]: item["source_page"]
+            for item in confirmed_measurements
+        }
+        dialog = EstimateInputDialog(dimensions, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            manual_dimensions = dialog.manual_dimensions()
+            dimensions.update(manual_dimensions)
+            sources.update({
+                key: "Estimator specified" for key in manual_dimensions
+            })
+            items = calculate_selected_estimates(
+                dialog.selected_types(), dimensions, sources
+            )
+            for key, value in manual_dimensions.items():
+                label, unit = DIMENSION_DEFINITIONS[key]
+                self.store.save_measurement(
+                    self.current_project_id,
+                    label,
+                    value,
+                    unit,
+                    "Estimator input",
+                    "Specified by estimator because the plan did not provide it.",
+                    key,
+                )
+            self.store.save_estimate(self.current_project_id, items)
+        except (ValueError, sqlite3.Error) as error:
+            QMessageBox.critical(self, "Unable to calculate estimate", str(error))
+            return
+        self.saved_estimate = True
+        self.measurements_changed = False
+        self.calculate_button.setText("Recalculate")
+        self._display_estimate(items, "draft")
+        self.navigate("Estimate")
 
-    def _display_estimate(self, estimate):
-        items = estimate["items"]
-        clarifications = estimate.get("clarifications", [])
-        status = estimate["status"]
+    def _load_saved_estimate(self):
+        estimate = self.store.get_estimate(self.current_project_id)
+        self.saved_estimate = estimate is not None
+        self.measurements_changed = False
+        self.calculate_button.setText("Recalculate" if self.saved_estimate else "Calculate")
+        if estimate is None:
+            self.estimate_table.setRowCount(0)
+            self.estimate_summary.setText("No estimate calculated.")
+            self.empty_state.setText("")
+            self.set_estimate_actions(False)
+            return
+        self._display_estimate(estimate["items"], estimate["status"])
+
+    def _display_estimate(self, items, status):
         finalized = status == "finalized"
         stale = status == "stale"
-        self.review_table.setRowCount(len(items))
+        review_status = (
+            "Needs recalculation" if stale
+            else "Finalized" if finalized
+            else "Draft"
+        )
         self.estimate_table.setRowCount(len(items))
         for row, item in enumerate(items):
-            complete = (
-                item.get("complete", True) and not item.get("clarification")
-            )
-            reviewed = item.get("reviewed", False)
-            review_status = (
-                "Needs clarification" if not complete
-                else "Reviewed" if reviewed
-                else "Needs review"
-            )
             values = (
                 item["group"],
                 item["item"],
@@ -971,105 +1443,23 @@ class EstimatingApp(QMainWindow):
                 item["unit"],
                 item["source_page"],
                 item["assumptions"],
+                review_status,
             )
             for column, value in enumerate(values):
-                for table in (self.review_table, self.estimate_table):
-                    table_item = QTableWidgetItem(str(value))
-                    table_item.setFlags(
-                        table_item.flags() & ~Qt.ItemFlag.ItemIsEditable
-                    )
-                    table.setItem(row, column, table_item)
-
-            review_checkbox = QCheckBox("Reviewed")
-            review_checkbox.setObjectName(f"estimateReviewCheckbox{row}")
-            review_checkbox.setChecked(reviewed)
-            review_checkbox.setEnabled(not finalized and not stale and complete)
-            review_checkbox.toggled.connect(
-                lambda checked, item_index=row:
-                    self._set_estimate_item_reviewed(item_index, checked)
-            )
-            self.review_table.setCellWidget(row, 8, review_checkbox)
-            self.estimate_table.setItem(
-                row, 8, QTableWidgetItem(
-                    "Finalized" if finalized else review_status
-                )
-            )
-
-        unresolved = list(clarifications)
-        unresolved.extend(
-            item["clarification"]
-            for item in items
-            if item.get("clarification")
+                self.estimate_table.setItem(row, column, QTableWidgetItem(str(value)))
+        self.estimate_summary.setText(
+            "Estimate finalized locally." if finalized
+            else "Measurements changed. Recalculate before finalizing or exporting."
+            if stale else "Draft estimate ready for review."
         )
-        unresolved = list(dict.fromkeys(unresolved))
-        if finalized:
-            summary = "Finalized AI estimate."
-        elif stale:
-            summary = "This estimate needs a new AI analysis before finalization."
-        elif not items:
-            summary = "No complete material quantities are available."
-        else:
-            summary = (
-                "AI-generated draft. Review each line and resolve all questions "
-                "before finalizing."
-            )
-        self.estimate_summary.setText(summary)
-        if unresolved:
-            self.empty_state.setText(
-                "Clarifications:\n" + "\n".join(f"- {question}" for question in unresolved)
-            )
-        elif not items:
-            self.empty_state.setText(
-                "Select the plan pages that contain the requested material details "
-                "and run an AI estimate."
-            )
-        else:
-            self.empty_state.setText("")
-        self.set_estimate_actions(estimate)
+        self.empty_state.setText("")
+        self.set_estimate_actions(not stale, finalized)
         self.resize_review_table()
 
-    def _set_estimate_item_reviewed(self, item_index, reviewed):
-        if self.current_project_id is None:
-            return
-        estimate = self.store.get_estimate(self.current_project_id)
-        if estimate is None or estimate["status"] != "draft":
-            return
-        items = estimate["items"]
-        if (
-            item_index >= len(items)
-            or not items[item_index].get("complete", True)
-            or items[item_index].get("clarification")
-        ):
-            return
-        items[item_index]["reviewed"] = reviewed
-        try:
-            self.store.save_estimate(
-                self.current_project_id,
-                items,
-                status="draft",
-                clarifications=estimate.get("clarifications", []),
-            )
-        except (ValueError, sqlite3.Error) as error:
-            QMessageBox.critical(self, "Unable to save review status", str(error))
-            return
-        self._display_estimate(self.store.get_estimate(self.current_project_id))
-
-    def set_estimate_actions(self, estimate=None):
-        finalized = estimate is not None and estimate["status"] == "finalized"
-        can_finalize = False
-        if estimate is not None and estimate["status"] == "draft":
-            items = estimate["items"]
-            has_questions = bool(estimate.get("clarifications")) or any(
-                item.get("clarification") for item in items
-            )
-            complete = bool(items) and all(
-                item.get("complete", True) for item in items
-            )
-            reviewed = complete and all(item.get("reviewed", False) for item in items)
-            can_finalize = reviewed and not has_questions
-        self.export_pdf_button.setEnabled(finalized)
-        self.export_csv_button.setEnabled(finalized)
-        self.finalize_button.setEnabled(can_finalize)
+    def set_estimate_actions(self, enabled, finalized=False):
+        self.export_pdf_button.setEnabled(enabled)
+        self.export_csv_button.setEnabled(enabled)
+        self.finalize_button.setEnabled(enabled and not finalized)
         self.finalize_button.setText(
             "Estimate Finalized" if finalized else "Finalize Estimate"
         )
@@ -1083,49 +1473,25 @@ class EstimatingApp(QMainWindow):
         estimate = self.store.get_estimate(self.current_project_id)
         if estimate is None:
             QMessageBox.information(
-                self, "No estimate", "Generate an AI estimate before finalizing."
+                self, "No estimate", "Calculate an estimate before finalizing."
             )
             return
         if estimate["status"] == "stale":
             QMessageBox.information(
-                self, "New AI analysis required",
-                "Run a new AI analysis before finalizing this estimate.",
+                self, "Recalculate estimate",
+                "Confirmed dimensions changed. Recalculate before finalizing.",
             )
             return
         if estimate["status"] == "finalized":
             return
-        if (
-            estimate.get("clarifications")
-            or any(
-                item.get("clarification") or not item.get("complete", True)
-                for item in estimate["items"]
-            )
-        ):
-            QMessageBox.information(
-                self, "Clarification required",
-                "Resolve every clarification question with additional plan pages "
-                "and run the AI estimate again.",
-            )
-            return
-        if not estimate["items"] or any(
-            not item.get("reviewed", False) for item in estimate["items"]
-        ):
-            QMessageBox.information(
-                self, "Review required",
-                "Mark every estimate line as reviewed before finalizing.",
-            )
-            return
         try:
             self.store.save_estimate(
-                self.current_project_id,
-                estimate["items"],
-                status="finalized",
-                clarifications=estimate.get("clarifications", []),
+                self.current_project_id, estimate["items"], status="finalized"
             )
         except (ValueError, sqlite3.Error) as error:
             QMessageBox.critical(self, "Unable to finalize estimate", str(error))
             return
-        self._load_saved_estimate()
+        self._display_estimate(estimate["items"], "finalized")
         QMessageBox.information(
             self, "Estimate finalized", "The estimate is finalized locally."
         )

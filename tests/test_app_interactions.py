@@ -96,13 +96,84 @@ def test_unavailable_previous_copilot_default_migrates_to_auto():
     assert settings.values["copilot_model"] == "auto"
 
 
-def test_app_has_no_local_estimate_calculation_action():
+def test_estimate_input_dialog_prompts_for_dimensions_missing_from_the_plan():
     app = QApplication.instance() or QApplication([])
-    window = EstimatingApp()
-    assert not hasattr(window, "calculate_button")
-    assert window.findChild(QPushButton, "calculateButton") is None
-    assert window.analyze_button.text() == "Estimate from Selected Pages"
-    window.close()
+    dialog = interactive_app.EstimateInputDialog({
+        "footprint_length_ft": 30,
+        "footprint_width_ft": 40,
+        "slab_thickness_in": 4,
+        "stud_spacing_in": 16,
+    })
+
+    assert list(dialog.checkboxes) == [
+        "Concrete slab",
+        "Wall framing",
+        "Wall sheathing",
+        "Roof sheathing",
+    ]
+    assert dialog.checkboxes["Concrete slab"].isEnabled()
+    assert dialog.checkboxes["Wall framing"].isEnabled()
+    assert dialog.checkboxes["Wall sheathing"].isEnabled()
+    assert dialog.checkboxes["Roof sheathing"].isEnabled()
+    dialog.checkboxes["Concrete slab"].setChecked(True)
+    dialog.checkboxes["Wall sheathing"].setChecked(True)
+    assert dialog.selected_types() == ["Concrete slab", "Wall sheathing"]
+    assert set(dialog.missing_fields) == {"wall_height_ft"}
+    dialog.missing_fields["wall_height_ft"].setText("9")
+    assert dialog.manual_dimensions() == {"wall_height_ft": 9}
+    assert "sheet_area_ft2" not in dialog.missing_fields
+    dialog.checkboxes["Roof sheathing"].setChecked(True)
+    assert "sheet_area_ft2" not in dialog.missing_fields
+    assert {"roof_overhang_ft", "pitch_rise_in"}.issubset(dialog.missing_fields)
+    dialog.close()
+
+
+def test_measurement_dialog_maps_and_converts_a_dimension():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.MeasurementReviewDialog()
+    dialog.dimension_combo.setCurrentIndex(
+        dialog.dimension_combo.findData("footprint_length_ft")
+    )
+    dialog.name_edit.setText("Plan footprint dimension")
+    dialog.value_edit.setText("24")
+    dialog.unit_edit.setText("in")
+    assert dialog.source_edit.text() == ""
+    with pytest.raises(ValueError, match="source page are required"):
+        dialog.measurement()
+    dialog.source_edit.setText("plan.pdf — page 1")
+
+    assert dialog.measurement() == {
+        "dimension_key": "footprint_length_ft",
+        "name": "Plan footprint dimension",
+        "value": 2,
+        "unit": "ft",
+        "source_page": "plan.pdf — page 1",
+        "evidence": "",
+    }
+    assert not dialog.evidence_is_required
+    dialog.close()
+
+
+def test_measurement_preset_updates_autofilled_name_and_unit():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.MeasurementReviewDialog()
+    first_preset = "footprint_length_ft"
+    second_preset = "slab_thickness_in"
+
+    dialog.dimension_combo.setCurrentIndex(
+        dialog.dimension_combo.findData(first_preset)
+    )
+    first_name, first_unit = interactive_app.DIMENSION_DEFINITIONS[first_preset]
+    assert dialog.name_edit.text() == first_name
+    assert dialog.unit_edit.text() == first_unit
+
+    dialog.dimension_combo.setCurrentIndex(
+        dialog.dimension_combo.findData(second_preset)
+    )
+    second_name, second_unit = interactive_app.DIMENSION_DEFINITIONS[second_preset]
+    assert dialog.name_edit.text() == second_name
+    assert dialog.unit_edit.text() == second_unit
+    dialog.close()
 
 
 def test_export_pdf_creates_readable_report_at_selected_path(tmp_path, monkeypatch):
@@ -156,6 +227,47 @@ def test_export_pdf_creates_readable_report_at_selected_path(tmp_path, monkeypat
     document.close()
     window.close()
     store.close()
+
+
+def test_candidate_measurement_requires_explicit_source_verification():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.MeasurementReviewDialog(
+        {
+            "name": "Wall length",
+            "value": "30",
+            "unit": "ft",
+            "source_page": "plan.pdf — page 1",
+            "evidence": "Dimension line.",
+            "dimension_key": "",
+        },
+        requires_verification=True,
+    )
+    assert dialog.dimension_combo.currentData() == "footprint_length_ft"
+    assert dialog.evidence_is_required
+
+    with pytest.raises(ValueError, match="confirm the candidate"):
+        dialog.measurement()
+
+    dialog.verification.setChecked(True)
+    assert dialog.measurement()["value"] == 30
+    dialog.close()
+
+
+def test_manual_measurement_with_source_reference_does_not_require_evidence():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.MeasurementReviewDialog({
+        "name": "Wall length",
+        "value": "30",
+        "unit": "ft",
+        "source_page": "plan.pdf — page 1",
+        "evidence": "",
+        "dimension_key": "footprint_length_ft",
+    })
+
+    assert not dialog.evidence_is_required
+    assert dialog.measurement()["evidence"] == ""
+    dialog.close()
+
 
 def test_review_table_keeps_full_cell_text_available_by_horizontal_scrolling():
     app = QApplication.instance() or QApplication([])
@@ -214,11 +326,23 @@ def test_copilot_consent_page_list_can_be_scrolled():
     dialog.close()
 
 
+def test_wall_framing_dialog_reuses_confirmed_footprint_length():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.EstimateInputDialog(
+        {"footprint_length_ft": 30, "stud_spacing_in": 16}
+    )
+
+    assert "Wall framing — ready" in dialog.checkboxes["Wall framing"].text()
+    dialog.checkboxes["Wall framing"].setChecked(True)
+    assert dialog.missing_fields == {}
+    dialog.close()
+
+
 def test_shell_starts_on_projects_and_can_navigate():
     app = QApplication.instance() or QApplication([])
     window = EstimatingApp()
     assert window.windowTitle() == "Residential Construction Estimator"
-    assert not hasattr(window, "calculate_button")
+    assert window.calculate_button.text() == "Calculate"
     window.navigate("Upload")
     assert window.nav_buttons["Upload"].isChecked()
     window.close()
@@ -391,7 +515,7 @@ def test_declining_page_consent_never_starts_an_api_request(tmp_path, monkeypatc
     )
     monkeypatch.setattr(
         interactive_app,
-        "request_copilot_estimate",
+        "request_copilot_candidates",
         lambda *_args, **_kwargs: requests.append(True),
     )
 
@@ -454,7 +578,7 @@ def test_page_selection_starts_unchecked_and_select_all_toggles_all_pages(
     store.close()
 
 
-def test_approved_pages_are_sent_and_saved_as_draft_ai_estimate(
+def test_approved_pages_are_sent_and_saved_only_as_unconfirmed_candidates(
     tmp_path, monkeypatch,
 ):
     app = QApplication.instance() or QApplication([])
@@ -484,24 +608,19 @@ def test_approved_pages_are_sent_and_saved_as_draft_ai_estimate(
     def analyze(pages, model):
         sent_pages.extend(pages)
         request_settings.append(model)
-        return {
-            "items": [{
-                "group": "Concrete",
-                "item": "Footing concrete",
-                "base_quantity": "10 yd³",
-                "waste_factor": "3%",
-                "final_quantity": "10.3 yd³",
-                "unit": "yd³",
-                "source_page": source_reference,
-                "assumptions": "Footing dimensions from the plan.",
-                "complete": True,
-                "reviewed": False,
-                "clarification": "",
-            }],
-            "clarifications": [],
-        }
+        return [{
+            "source_plan_id": plan["id"],
+            "source_page": source_reference,
+            "name": "Wall length",
+            "value": "30",
+            "unit": "ft",
+            "evidence": "Visible dimension callout.",
+            "uncertainty_status": "uncertain",
+            "validation_error": "",
+            "status": "confirmed",
+        }]
 
-    monkeypatch.setattr(interactive_app, "request_copilot_estimate", analyze)
+    monkeypatch.setattr(interactive_app, "request_copilot_candidates", analyze)
 
     window.analyze_pages()
     worker = window.analysis_worker
@@ -513,120 +632,165 @@ def test_approved_pages_are_sent_and_saved_as_draft_ai_estimate(
     assert sent_pages[0].source_reference == source_reference
     assert request_settings[0]
     assert source_reference in consent_prompts[0]
-    saved = store.get_estimate(project_id)
-    assert saved["status"] == "draft"
-    assert saved["items"][0]["final_quantity"] == "10.3 yd³"
-    assert saved["items"][0]["reviewed"] is False
-    assert window.review_table.item(0, 0).text() == "Concrete"
-    assert not window.review_table.cellWidget(0, 8).isChecked()
+    saved = store.list_candidate_observations(project_id)
+    assert len(saved) == 1
+    assert saved[0]["status"] == "unconfirmed"
+    assert window.review_table.item(0, 5).text() == "Unconfirmed; uncertain"
     window.close()
     store.close()
 
 
-def test_ai_estimate_requires_line_review_before_finalize_and_persists_it(
+def test_unconfirmed_candidates_are_shown_in_review_after_project_open(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    source = tmp_path / "candidate-plan.png"
+    _write_png(source)
+    store = ProjectStore(database_path=tmp_path / "candidate-review.sqlite3")
+    project_id = store.create_project("Review project")
+    plan = store.import_plan_file(project_id, source)
+    store.add_candidate_observations(project_id, [{
+        "source_plan_id": plan["id"],
+        "source_page": "candidate-plan.png — page 1",
+        "name": "Wall length",
+        "value": "30",
+        "unit": "ft",
+        "evidence": "Dimension line printed beside wall.",
+        "uncertainty_status": "uncertain",
+        "validation_error": "",
+    }])
+
+    window = EstimatingApp(project_store=store)
+    window.open_project(project_id)
+
+    assert window.review_table.rowCount() == 1
+    assert window.review_table.item(0, 1).text() == "30"
+    assert window.review_table.item(0, 2).text() == "ft"
+    assert window.review_table.item(0, 5).text() == "Unconfirmed; uncertain"
+    action_widget = window.review_table.cellWidget(0, 6)
+    assert action_widget.findChildren(interactive_app.QPushButton)[0].text() == (
+        "Review / confirm"
+    )
+    window.close()
+    store.close()
+
+
+def test_calculate_generates_selected_estimate_and_finalize_persists_it(
     tmp_path, monkeypatch,
 ):
     app = QApplication.instance() or QApplication([])
     database_path = tmp_path / "estimate-flow.sqlite3"
     store = ProjectStore(database_path=database_path)
     project_id = store.create_project("Estimate flow")
-    items = [{
-        "group": "Concrete",
-        "item": "Slab concrete",
-        "base_quantity": "200 ft³",
-        "waste_factor": "3%",
-        "final_quantity": "206 ft³",
-        "unit": "ft³",
-        "source_page": "plan.pdf, page 1 (upload 1)",
-        "assumptions": "20 ft × 30 ft × 4 in; 3% waste.",
-        "complete": True,
-        "reviewed": False,
-        "clarification": "",
-    }, {
-        "group": "Wood framing",
-        "item": "Lumber",
-        "base_quantity": "100 board feet",
-        "waste_factor": "5%",
-        "final_quantity": "105 board feet",
-        "unit": "board feet",
-        "source_page": "plan.pdf, page 1 (upload 1)",
-        "assumptions": "Framing schedule.",
-        "complete": True,
-        "reviewed": False,
-        "clarification": "",
-    }]
-    store.save_estimate(project_id, items)
     window = EstimatingApp(project_store=store)
     window.open_project(project_id)
+
+    class SelectedEstimateDialog:
+        def __init__(self, _measurements, _parent):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def selected_types(self):
+            return ["Concrete slab", "Wall framing"]
+
+        def manual_dimensions(self):
+            return {}
+
     monkeypatch.setattr(
-        QMessageBox, "information", lambda *_args, **_kwargs: None
+        interactive_app, "EstimateInputDialog", SelectedEstimateDialog
     )
+    monkeypatch.setattr(QMessageBox, "information", lambda *_args, **_kwargs: None)
+    for key, name, value, unit in (
+        ("footprint_length_ft", "Footprint length", 20, "ft"),
+        ("footprint_width_ft", "Footprint width", 30, "ft"),
+        ("slab_thickness_in", "Slab thickness", 4, "in"),
+        ("wall_length_ft", "Wall length", 30, "ft"),
+        ("stud_spacing_in", "Stud spacing", 16, "in"),
+    ):
+        store.save_measurement(
+            project_id, name, value, unit, "plan.pdf — page 1",
+            "Confirmed dimension", key,
+        )
 
-    assert window.review_table.rowCount() == 2
-    assert window.review_table.item(0, 2).text() == "200 ft³"
-    assert window.review_table.item(1, 5).text() == "board feet"
-    assert window.review_table.cellWidget(0, 8).isEnabled()
-    assert window.estimate_table.item(0, 8).text() == "Needs review"
+    window.calculate()
+
+    assert window.stack.currentWidget() == window.estimate_page
+    assert window.estimate_table.rowCount() == 3
+    assert window.estimate_table.item(0, 0).text() == "Concrete"
+    assert window.estimate_table.item(0, 2).text() == "200 ft³ / 7.41 yd³"
+    assert window.estimate_table.item(0, 6).text() == "plan.pdf — page 1"
+    assert window.estimate_table.item(1, 0).text() == "Wood framing"
+    assert window.estimate_table.item(1, 1).text() == "Studs"
+    assert window.estimate_table.item(1, 2).text() == "16"
+    assert window.estimate_table.item(1, 4).text() == "17"
+    assert window.estimate_table.item(0, 8).text() == "Draft"
     assert store.get_estimate(project_id)["status"] == "draft"
-    assert not window.finalize_button.isEnabled()
 
-    window.review_table.cellWidget(0, 8).click()
-    assert not window.finalize_button.isEnabled()
-    window.review_table.cellWidget(1, 8).click()
-    assert window.finalize_button.isEnabled()
-    window.finalize_button.click()
+    window.finalize_estimate()
 
     assert store.get_estimate(project_id)["status"] == "finalized"
     assert window.estimate_table.item(0, 8).text() == "Finalized"
     assert not window.finalize_button.isEnabled()
-    assert window.export_pdf_button.isEnabled()
     window.close()
     store.close()
 
     reopened_store = ProjectStore(database_path=database_path)
     reopened_window = EstimatingApp(project_store=reopened_store)
     reopened_window.open_project(project_id)
-    assert reopened_window.estimate_table.rowCount() == 2
-    assert reopened_window.estimate_table.item(1, 1).text() == "Lumber"
+    assert reopened_window.estimate_table.rowCount() == 3
+    assert reopened_window.estimate_table.item(1, 1).text() == "Studs"
     assert reopened_window.estimate_table.item(0, 8).text() == "Finalized"
     reopened_window.close()
     reopened_store.close()
 
 
-def test_incomplete_ai_estimate_with_questions_cannot_be_finalized(
+def test_calculate_prompts_for_and_saves_dimensions_missing_from_the_plan(
     tmp_path, monkeypatch,
 ):
     app = QApplication.instance() or QApplication([])
-    store = ProjectStore(database_path=tmp_path / "incomplete-estimate.sqlite3")
-    project_id = store.create_project("Incomplete estimate")
-    store.save_estimate(
-        project_id,
-        [{
-            "group": "Concrete",
-            "item": "Footing concrete",
-            "base_quantity": "Incomplete",
-            "waste_factor": "3%",
-            "final_quantity": "Incomplete",
-            "unit": "yd³",
-            "source_page": "plan.pdf, page 1 (upload 1)",
-            "assumptions": "Footing depth is not shown.",
-            "complete": False,
-            "reviewed": False,
-            "clarification": "What footing depth is specified?",
-        }],
-        clarifications=["What footing depth is specified?"],
-    )
+    store = ProjectStore(database_path=tmp_path / "missing-dimensions.sqlite3")
+    project_id = store.create_project("Missing dimensions")
     window = EstimatingApp(project_store=store)
     window.open_project(project_id)
-    monkeypatch.setattr(
-        QMessageBox, "information", lambda *_args, **_kwargs: None
+    store.save_measurement(
+        project_id, "Footprint length", 30, "ft", "plan.pdf — page 1",
+        "Exterior dimension", "footprint_length_ft",
+    )
+    store.save_measurement(
+        project_id, "Footprint width", 40, "ft", "plan.pdf — page 1",
+        "Exterior dimension", "footprint_width_ft",
     )
 
-    assert not window.review_table.cellWidget(0, 8).isEnabled()
-    assert not window.finalize_button.isEnabled()
-    assert "What footing depth is specified?" in window.empty_state.text()
-    window.finalize_estimate()
-    assert store.get_estimate(project_id)["status"] == "draft"
+    class SelectedEstimateDialog:
+        def __init__(self, _measurements, _parent):
+            pass
 
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def selected_types(self):
+            return ["Wall sheathing"]
+
+        def manual_dimensions(self):
+            return {"wall_height_ft": 9}
+
+    monkeypatch.setattr(
+        interactive_app, "EstimateInputDialog", SelectedEstimateDialog
+    )
+
+    window.calculate()
+
+    assert window.estimate_table.rowCount() == 1
+    assert window.estimate_table.item(0, 1).text() == "Wall sheathing"
+    assert window.estimate_table.item(0, 2).text() == "40"
+    assert window.estimate_table.item(0, 4).text() == "42"
+    saved = {
+        item["dimension_key"]: item
+        for item in store.list_measurements(project_id)
+    }
+    assert saved["wall_height_ft"]["value"] == 9
+    assert "sheet_area_ft2" not in saved
+    assert saved["wall_height_ft"]["source_page"] == "Estimator input"
+    assert "Estimator specified" in window.estimate_table.item(0, 6).text()
     window.close()
     store.close()

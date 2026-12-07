@@ -369,7 +369,9 @@ def calculate_roof_sheathing(
     }
 
 
-def calculate_selected_estimate(estimate_type, measurements, sources=None):
+def calculate_selected_estimate(
+    estimate_type, measurements, sources=None, include_unrounded=False
+):
     if estimate_type not in ESTIMATE_REQUIREMENTS:
         raise ValueError(f"Unsupported estimate type: {estimate_type}")
     measurements = _dimensions_for_estimate(estimate_type, measurements)
@@ -429,7 +431,7 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
             f"({PRECUT_STUD_LENGTH_IN / 12:g} ft). "
             f"{result['formula']}"
         )
-        return [
+        items = [
             _estimate_item(
                 "Wood framing",
                 "Studs",
@@ -451,6 +453,12 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
                 source_page,
             ),
         ]
+        if include_unrounded:
+            items[0]["_base_quantity_raw"] = result["base_studs_board_feet"]
+            items[0]["_final_quantity_raw"] = result["final_studs_board_feet"]
+            items[1]["_base_quantity_raw"] = result["base_plates_board_feet"]
+            items[1]["_final_quantity_raw"] = result["final_plates_board_feet"]
+        return items
 
     if estimate_type == "Wall sheathing":
         length = _positive_measurement(
@@ -529,12 +537,19 @@ def calculate_selected_estimate(estimate_type, measurements, sources=None):
     raise ValueError(f"Unsupported estimate type: {estimate_type}")
 
 
-def calculate_selected_estimates(estimate_types, measurements, sources=None):
+def calculate_selected_estimates(
+    estimate_types, measurements, sources=None, include_unrounded=False
+):
     if not estimate_types:
         raise ValueError("Select at least one estimate type.")
     items = []
     for estimate_type in estimate_types:
         items.extend(
-            calculate_selected_estimate(estimate_type, measurements, sources)
+            calculate_selected_estimate(
+                estimate_type,
+                measurements,
+                sources,
+                include_unrounded=include_unrounded,
+            )
         )
     return items

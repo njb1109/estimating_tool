@@ -1,5 +1,6 @@
 import csv
 import html
+import math
 import sqlite3
 import sys
 from pathlib import Path
@@ -121,7 +122,7 @@ class AnalysisWorker(QThread):
             self.cancelled.emit()
             return
         try:
-            candidates = request_copilot_candidates(self.pages, self.model)
+            result = request_copilot_candidates(self.pages, self.model)
         except PlanAnalysisError as error:
             if self.cancel_requested.is_set():
                 self.cancelled.emit()
@@ -131,7 +132,94 @@ class AnalysisWorker(QThread):
         if self.cancel_requested.is_set():
             self.cancelled.emit()
             return
-        self.completed.emit(self.project_id, candidates)
+        self.completed.emit(self.project_id, result)
+
+
+class FloorAssignmentDialog(QDialog):
+    FLOOR_CHOICES = (
+        "Building-wide",
+        "Basement",
+        "Ground floor",
+        "First floor",
+        "Second floor",
+        "Third floor",
+        "Fourth floor",
+        "Roof / building-wide",
+    )
+
+    def __init__(self, pages, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Review floor assignments")
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(
+            "AI floor labels are suggestions only. Confirm a floor for every page; "
+            "use Building-wide for details that are not tied to one floor."
+        ))
+        self.table = QTableWidget(len(pages), 3)
+        self.table.setHorizontalHeaderLabels(
+            ["Plan page", "AI suggestion and evidence", "Confirmed floor"]
+        )
+        self.table.setWordWrap(True)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.table.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.Stretch
+        )
+        self.pages = pages
+        self.floor_fields = []
+        for row, page in enumerate(pages):
+            self.table.setItem(row, 0, QTableWidgetItem(page["source_page"]))
+            suggestion = page["suggested_floor"]
+            if page["uncertainty_status"] == "uncertain":
+                suggestion += " (uncertain)"
+            if page["evidence"]:
+                suggestion += f"\n{page['evidence']}"
+            self.table.setItem(row, 1, QTableWidgetItem(suggestion))
+            field = QComboBox()
+            field.setEditable(True)
+            field.addItem("Select floor", "")
+            for floor in self.FLOOR_CHOICES:
+                field.addItem(floor, floor)
+            selected = page["confirmed_floor"] or page["suggested_floor"]
+            if selected:
+                field.setCurrentText(selected)
+            self.table.setCellWidget(row, 2, field)
+            self.floor_fields.append(field)
+        layout.addWidget(self.table)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self._accept_if_valid)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def assignments(self):
+        return [
+            {
+                "source_plan_id": page["source_plan_id"],
+                "page_number": page["page_number"],
+                "confirmed_floor": (
+                    ""
+                    if field.currentText().strip() == "Select floor"
+                    else field.currentText().strip()
+                ),
+            }
+            for page, field in zip(self.pages, self.floor_fields)
+        ]
+
+    def _accept_if_valid(self):
+        if any(not item["confirmed_floor"] for item in self.assignments()):
+            QMessageBox.warning(
+                self,
+                "Floor assignment required",
+                "Confirm a floor label for every page.",
+            )
+            return
+        self.accept()
 
 
 class MeasurementReviewDialog(QDialog):
@@ -269,18 +357,31 @@ class MeasurementReviewDialog(QDialog):
 
 
 class EstimateInputDialog(QDialog):
-    def __init__(self, measurements, parent=None):
+    def __init__(
+        self,
+        measurements,
+        parent=None,
+        available_types=None,
+        preselected_types=(),
+        fixed_selection=False,
+        context_label="",
+    ):
         super().__init__(parent)
-        self.setWindowTitle("Choose estimate types")
+        self.setWindowTitle(
+            f"Choose estimate types — {context_label}"
+            if context_label else "Choose estimate types"
+        )
         self.confirmed_measurements = canonicalize_dimensions(measurements)
         self.manual_values = {}
         self.checkboxes = {}
+        self.available_types = tuple(available_types or ESTIMATE_TYPES)
+        preselected_types = set(preselected_types)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
-            "Select the estimate types you need. Confirmed plan dimensions are "
-            "reused; enter any missing values below."
+            f"Select the estimate types you need{' for ' + context_label if context_label else ''}. "
+            "Confirmed plan dimensions are reused; enter any missing values below."
         ))
-        for estimate_type in ESTIMATE_TYPES:
+        for estimate_type in self.available_types:
             missing = missing_estimate_dimensions(estimate_type, measurements)
             label = f"{estimate_type} — ready" if not missing else (
                 f"{estimate_type} — missing: {', '.join(missing)}"
@@ -296,6 +397,11 @@ class EstimateInputDialog(QDialog):
         self.missing_form = QFormLayout(self.missing_panel)
         layout.addWidget(self.missing_panel)
         self.missing_fields = {}
+        for estimate_type in preselected_types:
+            checkbox = self.checkboxes.get(estimate_type)
+            if checkbox is not None:
+                checkbox.setChecked(True)
+                checkbox.setEnabled(not fixed_selection)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
@@ -584,15 +690,19 @@ class EstimatingApp(QMainWindow):
         self.process_button.setObjectName("processPlansButton")
         self.analyze_button = QPushButton("Analyze Selected Pages")
         self.analyze_button.setObjectName("analyzePagesButton")
+        self.review_floors_button = QPushButton("Review Floor Assignments")
+        self.review_floors_button.setObjectName("reviewFloorsButton")
         self.copilot_settings_button = QPushButton("Copilot Settings")
         self.copilot_settings_button.setObjectName("copilotSettingsButton")
         self.choose_files_button.clicked.connect(self.choose_plan_files)
         self.process_button.clicked.connect(self.prepare_plans)
         self.analyze_button.clicked.connect(self.analyze_pages)
+        self.review_floors_button.clicked.connect(self.review_floor_assignments)
         self.copilot_settings_button.clicked.connect(self.configure_copilot_settings)
         row.addWidget(self.choose_files_button)
         row.addWidget(self.process_button)
         row.addWidget(self.analyze_button)
+        row.addWidget(self.review_floors_button)
         row.addWidget(self.copilot_settings_button)
         row.addStretch()
         layout.addLayout(row)
@@ -1161,8 +1271,16 @@ class EstimatingApp(QMainWindow):
         self.progress.setValue(100)
         self.analyze_button.setEnabled(True)
         self.cancel_button.setEnabled(True)
+        if isinstance(candidates, dict):
+            floor_suggestions = candidates.get("floor_suggestions", [])
+            candidates = candidates.get("observations", [])
+        else:
+            floor_suggestions = []
         try:
             self.store.add_candidate_observations(project_id, candidates)
+            self.store.save_page_floor_suggestions(
+                project_id, floor_suggestions
+            )
         except (sqlite3.Error, ValueError) as error:
             self.progress.setValue(0)
             self.process_status.setText("Unable to save candidate observations.")
@@ -1170,14 +1288,15 @@ class EstimatingApp(QMainWindow):
             return
         if self.current_project_id == project_id:
             self.load_candidate_observations()
-        if candidates:
+        if candidates or floor_suggestions:
             self.process_status.setText(
                 f"Analysis complete: {len(candidates)} unconfirmed candidate "
-                "observations were saved to the originating project."
+                f"observations and {len(floor_suggestions)} floor suggestions "
+                "were saved to the originating project."
             )
         else:
             self.process_status.setText(
-                "No visible measurements were found; manual entry remains available."
+                "No visible measurements were found; manual entry and floor review remain available."
             )
 
     def _analysis_failed(self, message):
@@ -1348,6 +1467,9 @@ class EstimatingApp(QMainWindow):
             return
         try:
             values = dialog.measurement()
+            floor_label = self.store.floor_for_source_page(
+                self.current_project_id, values["source_page"]
+            )
             self.store.save_measurement(
                 self.current_project_id,
                 values["name"],
@@ -1358,11 +1480,36 @@ class EstimatingApp(QMainWindow):
                 values["dimension_key"],
                 measurement_id=measurement_id,
                 candidate_id=candidate_id,
+                floor_label=floor_label,
             )
         except (ValueError, sqlite3.Error) as error:
             QMessageBox.critical(self, "Unable to save measurement", str(error))
             return
         self.load_candidate_observations()
+        self._load_saved_estimate()
+
+    def review_floor_assignments(self):
+        if self.current_project_id is None:
+            QMessageBox.information(
+                self, "No project", "Open a project before assigning plan floors."
+            )
+            return
+        pages = self.store.list_page_floor_assignments(self.current_project_id)
+        if not pages:
+            QMessageBox.information(
+                self, "No plan pages", "Upload plan pages before assigning floors."
+            )
+            return
+        dialog = FloorAssignmentDialog(pages, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            self.store.confirm_page_floors(
+                self.current_project_id, dialog.assignments()
+            )
+        except (ValueError, sqlite3.Error) as error:
+            QMessageBox.critical(self, "Unable to save floor assignments", str(error))
+            return
         self._load_saved_estimate()
 
     def remove_measurement(self, measurement_id):
@@ -1395,6 +1542,180 @@ class EstimatingApp(QMainWindow):
         source_path = self.plan_list.item(row, 0).data(Qt.UserRole + 1)
         os.startfile(source_path)
 
+    def _calculate_multi_floor_items(self, measurements, floor_labels):
+        shared_labels = {"", "building-wide", "roof / building-wide"}
+        floor_inputs = {label: {} for label in floor_labels}
+        floor_sources = {label: {} for label in floor_labels}
+        shared_inputs = {}
+        shared_sources = {}
+        for measurement in measurements:
+            label = measurement["floor_label"]
+            if label.casefold() in shared_labels:
+                shared_inputs[measurement["dimension_key"]] = measurement["value"]
+                shared_sources[measurement["dimension_key"]] = (
+                    measurement["source_page"]
+                )
+            elif label in floor_inputs:
+                floor_inputs[label][measurement["dimension_key"]] = (
+                    measurement["value"]
+                )
+                floor_sources[label][measurement["dimension_key"]] = (
+                    measurement["source_page"]
+                )
+
+        first_floor = floor_labels[0]
+        first_dimensions = dict(shared_inputs)
+        first_dimensions.update(floor_inputs[first_floor])
+        first_sources = dict(shared_sources)
+        first_sources.update(floor_sources[first_floor])
+        dialog = EstimateInputDialog(
+            first_dimensions,
+            self,
+            context_label=first_floor,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+
+        selected_types = dialog.selected_types()
+        floor_types = [
+            estimate_type for estimate_type in selected_types
+            if estimate_type in {"Wall framing", "Wall sheathing"}
+        ]
+        global_types = [
+            estimate_type for estimate_type in selected_types
+            if estimate_type not in {"Wall framing", "Wall sheathing"}
+        ]
+        manual_dimensions = dialog.manual_dimensions()
+        first_dimensions.update(manual_dimensions)
+        first_sources.update({
+            key: f"Estimator input — {first_floor}"
+            for key in manual_dimensions
+        })
+        manual_records = []
+        floor_keys = {
+            key for estimate_type in floor_types
+            for key in ESTIMATE_REQUIREMENTS[estimate_type]
+        }
+        for key, value in manual_dimensions.items():
+            manual_records.append((
+                key,
+                value,
+                first_floor if key in floor_keys else "Building-wide",
+            ))
+
+        floor_rows = []
+        global_dimensions = dict(first_dimensions)
+        global_sources = dict(first_sources)
+        if global_types:
+            global_items = calculate_selected_estimates(
+                global_types,
+                global_dimensions,
+                global_sources,
+                include_unrounded=True,
+            )
+        else:
+            global_items = []
+
+        for index, floor_label in enumerate(floor_labels):
+            dimensions = dict(shared_inputs)
+            dimensions.update(floor_inputs[floor_label])
+            sources = dict(shared_sources)
+            sources.update(floor_sources[floor_label])
+            if index == 0:
+                dimensions.update(manual_dimensions)
+                sources.update(first_sources)
+                selected_floor_types = floor_types
+            elif floor_types:
+                floor_dialog = EstimateInputDialog(
+                    dimensions,
+                    self,
+                    available_types=floor_types,
+                    preselected_types=floor_types,
+                    fixed_selection=True,
+                    context_label=floor_label,
+                )
+                if floor_dialog.exec() != QDialog.DialogCode.Accepted:
+                    return None
+                floor_manual = floor_dialog.manual_dimensions()
+                dimensions.update(floor_manual)
+                sources.update({
+                    key: f"Estimator input — {floor_label}"
+                    for key in floor_manual
+                })
+                manual_records.extend(
+                    (key, value, floor_label)
+                    for key, value in floor_manual.items()
+                )
+                selected_floor_types = floor_dialog.selected_types()
+            else:
+                selected_floor_types = []
+
+            if selected_floor_types:
+                items = calculate_selected_estimates(
+                    selected_floor_types,
+                    dimensions,
+                    sources,
+                    include_unrounded=True,
+                )
+                for item in items:
+                    floor_item = dict(item)
+                    floor_item["item"] = f"{floor_label} — {item['item']}"
+                    floor_rows.append(floor_item)
+
+        totals = {}
+        for item in floor_rows:
+            key = (
+                item["group"],
+                item["item"].split(" — ", 1)[1],
+                item["unit"],
+                item["waste_factor"],
+            )
+            if key not in totals:
+                totals[key] = {
+                    "items": [],
+                    "base": 0.0,
+                    "final": 0.0,
+                }
+            totals[key]["items"].append(item)
+            totals[key]["base"] += item.get(
+                "_base_quantity_raw", float(item["base_quantity"])
+            )
+            totals[key]["final"] += item.get(
+                "_final_quantity_raw", float(item["final_quantity"])
+            )
+
+        def display_number(value, unit):
+            if unit in {"pieces", "sheets"}:
+                return str(math.ceil(value))
+            return f"{value:.2f}".rstrip("0").rstrip(".")
+
+        total_items = []
+        for (group, item_name, unit, waste), total in totals.items():
+            source_pages = dict.fromkeys(
+                page
+                for item in total["items"]
+                for page in item["source_page"].split("; ")
+            )
+            total_items.append({
+                "group": group,
+                "item": f"Total — {item_name}",
+                "base_quantity": display_number(total["base"], unit),
+                "waste_factor": waste,
+                "final_quantity": display_number(total["final"], unit),
+                "unit": unit,
+                "source_page": "; ".join(source_pages),
+                "assumptions": (
+                    f"Sum of {item_name.lower()} across "
+                    f"{len(floor_labels)} confirmed floors."
+                ),
+                "review_status": "Draft",
+            })
+
+        for item in floor_rows:
+            item.pop("_base_quantity_raw", None)
+            item.pop("_final_quantity_raw", None)
+        return [*floor_rows, *total_items, *global_items], manual_records
+
     def calculate(self):
         if not self.current_project_id:
             QMessageBox.information(self, "No project", "Create or open a project before calculating.")
@@ -1402,6 +1723,57 @@ class EstimatingApp(QMainWindow):
         confirmed_measurements = self.store.list_measurements(
             self.current_project_id
         )
+        page_assignments = self.store.list_page_floor_assignments(
+            self.current_project_id
+        )
+        floor_labels = sorted({
+            page["confirmed_floor"]
+            for page in page_assignments
+            if page["confirmed_floor"]
+            and page["confirmed_floor"].casefold()
+            not in {"building-wide", "roof / building-wide"}
+        })
+        if any(not page["confirmed_floor"] for page in page_assignments):
+            QMessageBox.information(
+                self,
+                "Confirm plan floors",
+                "Review and confirm a floor assignment for every plan page before calculating.",
+            )
+            return
+        if len(floor_labels) > 1:
+            try:
+                result = self._calculate_multi_floor_items(
+                    confirmed_measurements,
+                    floor_labels,
+                )
+                if result is None:
+                    return
+                items, manual_records = result
+                for key, value, floor_label in manual_records:
+                    label, unit = DIMENSION_DEFINITIONS[key]
+                    self.store.save_measurement(
+                        self.current_project_id,
+                        label,
+                        value,
+                        unit,
+                        f"Estimator input — {floor_label}",
+                        "Specified by estimator because the plan did not provide it.",
+                        key,
+                        floor_label=floor_label,
+                    )
+                self.store.save_estimate(self.current_project_id, items)
+            except (ValueError, sqlite3.Error) as error:
+                QMessageBox.critical(
+                    self, "Unable to calculate estimate", str(error)
+                )
+                return
+            self.saved_estimate = True
+            self.measurements_changed = False
+            self.calculate_button.setText("Recalculate")
+            self._display_estimate(items, "draft")
+            self.navigate("Estimate")
+            return
+
         dimensions = {
             item["dimension_key"]: item["value"]
             for item in confirmed_measurements

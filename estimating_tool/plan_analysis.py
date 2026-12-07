@@ -199,7 +199,48 @@ def _decode_candidates(response_text, pages):
             "validation_error": validation_error,
             "status": "unconfirmed",
         })
-    return candidates
+    page_floors = payload.get("page_floors", [])
+    if not isinstance(page_floors, list):
+        raise PlanAnalysisError(
+            "Copilot returned unsupported page floor suggestions."
+        )
+    floor_suggestions = []
+    for suggestion in page_floors:
+        if not isinstance(suggestion, dict):
+            raise PlanAnalysisError(
+                "Copilot returned unsupported page floor suggestions."
+            )
+        source_reference = suggestion.get("source_page")
+        floor_label = suggestion.get("floor_label")
+        evidence = suggestion.get("evidence_note")
+        uncertainty = suggestion.get("uncertainty_status")
+        if (
+            not isinstance(source_reference, str)
+            or source_reference not in page_by_reference
+            or not isinstance(floor_label, str)
+            or not isinstance(evidence, str)
+            or not isinstance(uncertainty, str)
+            or uncertainty not in {"uncertain", "not_uncertain"}
+        ):
+            raise PlanAnalysisError(
+                "Copilot returned incomplete page floor suggestions."
+            )
+        floor_suggestions.append({
+            "source_plan_id": page_by_reference[source_reference].plan_id,
+            "page_number": page_by_reference[source_reference].page_number,
+            "source_page": source_reference,
+            "floor_label": floor_label.strip(),
+            "evidence": textwrap.shorten(
+                evidence.strip(),
+                width=MAX_EVIDENCE_NOTE_LENGTH,
+                placeholder="...",
+            ),
+            "uncertainty_status": uncertainty,
+        })
+    return {
+        "observations": candidates,
+        "floor_suggestions": floor_suggestions,
+    }
 
 
 def request_copilot_candidates(pages, model=DEFAULT_MODEL, timeout=60):
@@ -234,12 +275,19 @@ def request_copilot_candidates(pages, model=DEFAULT_MODEL, timeout=60):
         "orientation or type when the plan does not show it clearly; preserve the "
         "visible wording and mark it uncertain. "
         "Keep each evidence_note to a concise visible clue of no more than 8 words. "
+        "For each attached page, also suggest a floor label only when visible "
+        "(for example basement, first floor, or second floor); otherwise use an "
+        "empty label and mark uncertain. Do not infer a floor from page order. "
         "Return only valid JSON with this shape: "
         '{"observations":[{"source_page":"exact supplied reference","name":"visible '
         'measurement or callout","value":"literal visible value","unit":"US customary '
         'unit or the printed unit","evidence_note":"short clue, at most 8 words",'
-        '"uncertainty_status":"uncertain or not_uncertain"}]}. '
-        "Use an empty observations array if no measurements are legible. Include "
+        '"uncertainty_status":"uncertain or not_uncertain"}],'
+        '"page_floors":[{"source_page":"exact supplied reference","floor_label":'
+        '"visible floor label or empty string","evidence_note":"short visible clue",'
+        '"uncertainty_status":"uncertain or not_uncertain"}]}. Include one '
+        "page_floors entry for each attached page. Use an empty observations array "
+        "if no measurements are legible. Include "
         "uncertain observations but mark them uncertain. The approved source-page "
         "references, in attachment order, are:\n"
         + "\n".join(source_references)

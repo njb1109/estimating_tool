@@ -158,6 +158,99 @@ def test_candidate_cannot_reference_plan_from_another_project(tmp_path):
     store.close()
 
 
+def test_floor_assignments_persist_and_keep_measurements_separate(tmp_path):
+    source = tmp_path / "multifloor.png"
+    source.write_bytes(b"plan image")
+    store = ProjectStore(database_path=tmp_path / "floor-assignments.sqlite3")
+    project_id = store.create_project("Multifloor project")
+    plan = store.import_plan_file(project_id, source, page_count=2)
+    pages = store.list_page_floor_assignments(project_id)
+    assert len(pages) == 2
+    first_page = pages[0]["source_page"]
+    second_page = pages[1]["source_page"]
+
+    store.save_page_floor_suggestions(project_id, [{
+        "source_plan_id": plan["id"],
+        "page_number": 1,
+        "source_page": first_page,
+        "floor_label": "First floor",
+        "evidence": "First floor plan title",
+        "uncertainty_status": "not_uncertain",
+    }])
+    store.save_measurement(
+        project_id, "Wall height", 9, "ft", first_page, "",
+        "wall_height_ft",
+    )
+    store.confirm_page_floors(project_id, [
+        {
+            "source_plan_id": plan["id"],
+            "page_number": 1,
+            "confirmed_floor": "First floor",
+        },
+        {
+            "source_plan_id": plan["id"],
+            "page_number": 2,
+            "confirmed_floor": "Second floor",
+        },
+    ])
+    store.save_measurement(
+        project_id, "Wall height", 8, "ft", second_page, "",
+        "wall_height_ft", floor_label="Second floor",
+    )
+
+    saved = store.list_measurements(project_id)
+    assert [(item["value"], item["floor_label"]) for item in saved] == [
+        (9, "First floor"),
+        (8, "Second floor"),
+    ]
+    assert [
+        page["confirmed_floor"]
+        for page in store.list_page_floor_assignments(project_id)
+    ] == ["First floor", "Second floor"]
+    store.close()
+
+
+def test_floor_reassignment_rejects_conflicting_dimensions(tmp_path):
+    source = tmp_path / "conflicting-floors.png"
+    source.write_bytes(b"plan image")
+    store = ProjectStore(database_path=tmp_path / "conflicting-floors.sqlite3")
+    project_id = store.create_project("Conflicting floors")
+    plan = store.import_plan_file(project_id, source, page_count=2)
+    pages = store.list_page_floor_assignments(project_id)
+    for page, height, floor in zip(pages, (9, 8), ("First", "Second")):
+        store.save_measurement(
+            project_id,
+            "Wall height",
+            height,
+            "ft",
+            page["source_page"],
+            "",
+            "wall_height_ft",
+            floor_label=floor,
+        )
+
+    assignments = [
+        {
+            "source_plan_id": plan["id"],
+            "page_number": page_number,
+            "confirmed_floor": "First",
+        }
+        for page_number in (1, 2)
+    ]
+    with pytest.raises(ValueError, match="Conflicting wall height"):
+        store.confirm_page_floors(project_id, assignments)
+
+    assert [item["floor_label"] for item in store.list_measurements(project_id)] == [
+        "First",
+        "Second",
+    ]
+    assert all(
+        not page["confirmed_floor"]
+        for page in store.list_page_floor_assignments(project_id)
+    )
+    store.close()
+
+
 def test_manual_measurement_can_be_saved_without_evidence_but_needs_source(tmp_path):
     store = ProjectStore(database_path=tmp_path / "measurements.sqlite3")
     project_id = store.create_project("Manual measurement project")

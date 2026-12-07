@@ -402,6 +402,151 @@ def test_roof_pitch_selector_offers_all_options_and_requires_selection():
     dialog.close()
 
 
+def test_multifloor_estimate_shows_per_floor_and_summed_wall_quantities(
+    tmp_path, monkeypatch
+):
+    app = QApplication.instance() or QApplication([])
+    store = ProjectStore(database_path=tmp_path / "multifloor-estimate.sqlite3")
+    window = EstimatingApp(project_store=store)
+    measurements = []
+    for floor, wall_height in (("First floor", 9), ("Second floor", 8)):
+        values = {
+            "footprint_length_ft": 30,
+            "footprint_width_ft": 40,
+            "wall_height_ft": wall_height,
+            "stud_spacing_in": 16,
+            "framing_lumber_thickness_in": 2,
+            "framing_lumber_width_in": 4,
+        }
+        measurements.extend(
+            {
+                "dimension_key": key,
+                "value": value,
+                "floor_label": floor,
+                "source_page": f"{floor} plan",
+            }
+            for key, value in values.items()
+        )
+    measurements.extend(
+        {
+            "dimension_key": key,
+            "value": value,
+            "floor_label": "Roof / building-wide",
+            "source_page": "Roof plan",
+        }
+        for key, value in {
+            "roof_overhang_ft": 2,
+            "pitch_rise_in": 6,
+        }.items()
+    )
+
+    class SelectedFloorEstimates:
+        def __init__(
+            self, _measurements, _parent, available_types=None,
+            preselected_types=(), **_kwargs,
+        ):
+            self.available_types = available_types
+            self.preselected_types = preselected_types
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def selected_types(self):
+            if self.preselected_types:
+                return list(self.preselected_types)
+            return ["Wall framing", "Wall sheathing", "Roof sheathing"]
+
+        def manual_dimensions(self):
+            return {}
+
+    monkeypatch.setattr(
+        interactive_app, "EstimateInputDialog", SelectedFloorEstimates
+    )
+    items, manual_records = window._calculate_multi_floor_items(
+        measurements, ["First floor", "Second floor"]
+    )
+
+    assert manual_records == []
+    assert len(items) == 10
+    totals = {item["item"]: item for item in items if item["item"].startswith("Total")}
+    assert totals["Total — Studs"]["base_quantity"] == "247"
+    assert totals["Total — Studs"]["final_quantity"] == "259.35"
+    assert totals["Total — Wall sheathing"]["base_quantity"] == "75"
+    assert totals["Total — Wall sheathing"]["final_quantity"] == "79"
+    roof_rows = [item for item in items if item["item"] == "Roof sheathing"]
+    assert len(roof_rows) == 1
+    assert roof_rows[0]["base_quantity"] == "53"
+    assert roof_rows[0]["final_quantity"] == "56"
+    assert any(item["item"] == "First floor — Studs" for item in items)
+    assert any(item["item"] == "Second floor — Wall sheathing" for item in items)
+    window.close()
+    store.close()
+
+
+def test_floor_assignment_dialog_requires_confirming_ai_suggestions():
+    app = QApplication.instance() or QApplication([])
+    dialog = interactive_app.FloorAssignmentDialog([
+        {
+            "source_plan_id": 1,
+            "page_number": 1,
+            "source_page": "plan.pdf, page 1",
+            "suggested_floor": "First floor",
+            "evidence": "First floor title",
+            "uncertainty_status": "not_uncertain",
+            "confirmed_floor": "",
+        },
+        {
+            "source_plan_id": 1,
+            "page_number": 2,
+            "source_page": "plan.pdf, page 2",
+            "suggested_floor": "",
+            "evidence": "",
+            "uncertainty_status": "uncertain",
+            "confirmed_floor": "",
+        },
+    ])
+
+    assert dialog.assignments()[0]["confirmed_floor"] == "First floor"
+    assert dialog.assignments()[1]["confirmed_floor"] == ""
+    dialog.floor_fields[1].setCurrentText("Second floor")
+    assert dialog.assignments()[1]["confirmed_floor"] == "Second floor"
+    dialog.close()
+
+
+def test_calculation_requires_floor_confirmation_for_every_uploaded_page(
+    tmp_path, monkeypatch
+):
+    app = QApplication.instance() or QApplication([])
+    source = tmp_path / "unclassified.png"
+    _write_png(source)
+    store = ProjectStore(database_path=tmp_path / "unclassified-floor.sqlite3")
+    project_id = store.create_project("Unclassified plan")
+    store.import_plan_file(project_id, source)
+    window = EstimatingApp(project_store=store)
+    window.open_project(project_id)
+    messages = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda *_args, **kwargs: messages.append(kwargs.get("text", _args[-1])),
+    )
+    monkeypatch.setattr(
+        interactive_app,
+        "EstimateInputDialog",
+        lambda *_args, **_kwargs: pytest.fail(
+            "Calculation must wait for page floor confirmation."
+        ),
+    )
+
+    window.calculate()
+
+    assert messages == [
+        "Review and confirm a floor assignment for every plan page before calculating."
+    ]
+    window.close()
+    store.close()
+
+
 def test_shell_starts_on_projects_and_can_navigate():
     app = QApplication.instance() or QApplication([])
     window = EstimatingApp()

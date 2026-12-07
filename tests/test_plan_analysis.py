@@ -87,6 +87,12 @@ def test_copilot_request_contains_only_supplied_pages_and_returns_unconfirmed_ca
             "evidence_note": "Visible dimension label.",
             "uncertainty_status": "uncertain",
         }],
+        "page_floors": [{
+            "source_page": page.source_reference,
+            "floor_label": "First floor",
+            "evidence_note": "First floor label near title.",
+            "uncertainty_status": "not_uncertain",
+        }],
     })
     captured = {}
 
@@ -125,7 +131,8 @@ def test_copilot_request_contains_only_supplied_pages_and_returns_unconfirmed_ca
         sys.modules, "copilot", SimpleNamespace(CopilotClient=FakeClient)
     )
 
-    candidates = request_copilot_candidates([page], "test-model")
+    result = request_copilot_candidates([page], "test-model")
+    candidates = result["observations"]
 
     assert captured["mode"] == "coding-agent"
     assert captured["model"] == "test-model"
@@ -146,6 +153,9 @@ def test_copilot_request_contains_only_supplied_pages_and_returns_unconfirmed_ca
     assert len(candidates[0]["evidence"].split()) <= (
         plan_analysis.MAX_EVIDENCE_NOTE_WORDS
     )
+    assert result["floor_suggestions"][0]["floor_label"] == "First floor"
+    assert result["floor_suggestions"][0]["page_number"] == 3
+    assert "Do not infer a floor from page order" in captured["prompt"]
     assert candidates[0]["evidence"].endswith("...")
     assert candidates[0]["validation_error"] == ""
     assert "no more than 8 words" in captured["prompt"]

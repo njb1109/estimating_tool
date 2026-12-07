@@ -56,6 +56,10 @@ class ProjectStore:
             self.connection.execute(
                 "ALTER TABLE measurements ADD COLUMN dimension_key TEXT NOT NULL DEFAULT ''"
             )
+        if "floor_label" not in measurement_columns:
+            self.connection.execute(
+                "ALTER TABLE measurements ADD COLUMN floor_label TEXT NOT NULL DEFAULT ''"
+            )
         self.connection.execute(
             "CREATE TABLE IF NOT EXISTS project_estimates ("
             "project_id INTEGER PRIMARY KEY, status TEXT NOT NULL, "
@@ -97,6 +101,16 @@ class ProjectStore:
             self.connection.execute(
                 "ALTER TABLE project_plans ADD COLUMN notes TEXT NOT NULL DEFAULT ''"
             )
+        self.connection.execute(
+            "CREATE TABLE IF NOT EXISTS page_floor_assignments ("
+            "project_id INTEGER NOT NULL, source_plan_id INTEGER NOT NULL, "
+            "page_number INTEGER NOT NULL, source_page TEXT NOT NULL, "
+            "suggested_floor TEXT NOT NULL DEFAULT '', "
+            "evidence TEXT NOT NULL DEFAULT '', "
+            "uncertainty_status TEXT NOT NULL DEFAULT 'uncertain', "
+            "confirmed_floor TEXT NOT NULL DEFAULT '', "
+            "PRIMARY KEY (project_id, source_plan_id, page_number))"
+        )
         for (stored_path,) in list(self.connection.execute(
             "SELECT stored_path FROM project_plans WHERE file_size_bytes=0"
         )):
@@ -307,6 +321,182 @@ class ProjectStore:
             self.connection.rollback()
             raise
 
+    def save_page_floor_suggestions(self, project_id, suggestions):
+        for suggestion in suggestions:
+            plan = self.connection.execute(
+                "SELECT page_count FROM project_plans WHERE id=? AND project_id=?",
+                (suggestion["source_plan_id"], project_id),
+            ).fetchone()
+            if plan is None:
+                raise ValueError(
+                    "A page floor suggestion references a plan outside the active project."
+                )
+            if not 1 <= int(suggestion["page_number"]) <= plan[0]:
+                raise ValueError("A floor suggestion references an invalid page.")
+        try:
+            self.connection.executemany(
+                "INSERT INTO page_floor_assignments "
+                "(project_id, source_plan_id, page_number, source_page, "
+                "suggested_floor, evidence, uncertainty_status) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(project_id, source_plan_id, page_number) DO UPDATE SET "
+                "source_page=excluded.source_page, "
+                "suggested_floor=excluded.suggested_floor, "
+                "evidence=excluded.evidence, "
+                "uncertainty_status=excluded.uncertainty_status",
+                [
+                    (
+                        project_id,
+                        item["source_plan_id"],
+                        item["page_number"],
+                        item["source_page"],
+                        item["floor_label"],
+                        item["evidence"],
+                        item["uncertainty_status"],
+                    )
+                    for item in suggestions
+                ],
+            )
+            self.connection.commit()
+        except sqlite3.Error:
+            self.connection.rollback()
+            raise
+
+    def list_page_floor_assignments(self, project_id):
+        saved = {}
+        for row in self.connection.execute(
+            "SELECT source_plan_id, page_number, source_page, suggested_floor, "
+            "evidence, uncertainty_status, confirmed_floor "
+            "FROM page_floor_assignments WHERE project_id=?",
+            (project_id,),
+        ):
+            saved[(row[0], row[1])] = {
+                "source_page": row[2],
+                "suggested_floor": row[3],
+                "evidence": row[4],
+                "uncertainty_status": row[5],
+                "confirmed_floor": row[6],
+            }
+        pages = []
+        for plan in self.list_plan_files(project_id):
+            for page_number in range(1, plan["page_count"] + 1):
+                source_page = (
+                    f"{plan['original_name']}, page {page_number} "
+                    f"(upload {plan['id']})"
+                )
+                page = saved.get((plan["id"], page_number), {})
+                pages.append({
+                    "source_plan_id": plan["id"],
+                    "page_number": page_number,
+                    "source_page": page.get("source_page", source_page),
+                    "suggested_floor": page.get("suggested_floor", ""),
+                    "evidence": page.get("evidence", ""),
+                    "uncertainty_status": page.get(
+                        "uncertainty_status", "uncertain"
+                    ),
+                    "confirmed_floor": page.get("confirmed_floor", ""),
+                })
+        return pages
+
+    def confirm_page_floors(self, project_id, assignments):
+        if any(
+            not isinstance(item.get("confirmed_floor"), str)
+            or not item["confirmed_floor"].strip()
+            for item in assignments
+        ):
+            raise ValueError("Confirm a floor label for every plan page.")
+        expected_pages = {
+            (page["source_plan_id"], page["page_number"])
+            for page in self.list_page_floor_assignments(project_id)
+        }
+        supplied_pages = {
+            (item["source_plan_id"], int(item["page_number"]))
+            for item in assignments
+        }
+        if (
+            len(assignments) != len(expected_pages)
+            or supplied_pages != expected_pages
+        ):
+            raise ValueError("Confirm a floor label for every plan page.")
+        try:
+            for item in assignments:
+                plan = self.connection.execute(
+                    "SELECT original_name, page_count FROM project_plans "
+                    "WHERE id=? AND project_id=?",
+                    (item["source_plan_id"], project_id),
+                ).fetchone()
+                if plan is None:
+                    raise ValueError(
+                        "A floor assignment references a plan outside the active project."
+                    )
+                page_number = int(item["page_number"])
+                if page_number < 1 or page_number > plan[1]:
+                    raise ValueError("The floor assignment references an invalid page.")
+                source_page = (
+                    f"{plan[0]}, page {page_number} "
+                    f"(upload {item['source_plan_id']})"
+                )
+                page_measurements = self.connection.execute(
+                    "SELECT dimension_key, value FROM measurements "
+                    "WHERE project_id=? AND source_page=?",
+                    (project_id, source_page),
+                ).fetchall()
+                for dimension_key, value in page_measurements:
+                    conflict = self.connection.execute(
+                        "SELECT value FROM measurements WHERE project_id=? "
+                        "AND dimension_key=? AND floor_label=? AND source_page<>?",
+                        (
+                            project_id,
+                            dimension_key,
+                            item["confirmed_floor"].strip(),
+                            source_page,
+                        ),
+                    ).fetchone()
+                    if conflict is not None and conflict[0] != value:
+                        raise ValueError(
+                            f"Conflicting {dimension_key.replace('_', ' ')} values "
+                            f"would be assigned to {item['confirmed_floor'].strip()}."
+                        )
+                self.connection.execute(
+                    "INSERT INTO page_floor_assignments "
+                    "(project_id, source_plan_id, page_number, source_page, "
+                    "confirmed_floor) VALUES (?, ?, ?, ?, ?) "
+                    "ON CONFLICT(project_id, source_plan_id, page_number) "
+                    "DO UPDATE SET confirmed_floor=excluded.confirmed_floor",
+                    (
+                        project_id,
+                        item["source_plan_id"],
+                        page_number,
+                        source_page,
+                        item["confirmed_floor"].strip(),
+                    ),
+                )
+                self.connection.execute(
+                    "UPDATE measurements SET floor_label=? "
+                    "WHERE project_id=? AND source_page=?",
+                    (
+                        item["confirmed_floor"].strip(),
+                        project_id,
+                        source_page,
+                    ),
+                )
+            self.connection.execute(
+                "UPDATE project_estimates SET status='stale' WHERE project_id=?",
+                (project_id,),
+            )
+            self.connection.commit()
+        except (sqlite3.Error, ValueError):
+            self.connection.rollback()
+            raise
+
+    def floor_for_source_page(self, project_id, source_page):
+        row = self.connection.execute(
+            "SELECT confirmed_floor FROM page_floor_assignments "
+            "WHERE project_id=? AND source_page=? AND confirmed_floor<>''",
+            (project_id, source_page),
+        ).fetchone()
+        return row[0] if row is not None else ""
+
     def list_candidate_observations(self, project_id):
         rows = self.connection.execute(
             "SELECT id, source_plan_id, source_page, name, value, unit, evidence, "
@@ -360,7 +550,7 @@ class ProjectStore:
 
     def save_measurement(self, project_id, name, value, unit, source_page,
                          evidence, dimension_key, measurement_id=None,
-                         candidate_id=None):
+                         candidate_id=None, floor_label=""):
         if dimension_key not in DIMENSION_DEFINITIONS:
             raise ValueError("Choose a supported calculation dimension.")
         if not all(
@@ -406,16 +596,19 @@ class ProjectStore:
 
             if measurement_id is None:
                 self.connection.execute(
-                    "DELETE FROM measurements WHERE project_id=? AND dimension_key=?",
-                    (project_id, dimension_key),
+                    "DELETE FROM measurements WHERE project_id=? AND dimension_key=? "
+                    "AND floor_label=?",
+                    (project_id, dimension_key, floor_label),
                 )
                 cursor = self.connection.execute(
                     "INSERT INTO measurements "
                     "(project_id, name, value, unit, source_page, evidence, status, "
-                    "dimension_key) VALUES (?, ?, ?, ?, ?, ?, 'confirmed', ?)",
+                    "dimension_key, floor_label) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 'confirmed', ?, ?)",
                     (
                         project_id, name.strip(), numeric_value, unit.strip(),
                         source_page.strip(), evidence.strip(), dimension_key,
+                        floor_label,
                     ),
                 )
                 measurement_id = cursor.lastrowid
@@ -428,16 +621,17 @@ class ProjectStore:
                     raise ValueError("The measurement no longer belongs to this project.")
                 self.connection.execute(
                     "DELETE FROM measurements WHERE project_id=? AND dimension_key=? "
-                    "AND id<>?",
-                    (project_id, dimension_key, measurement_id),
+                    "AND floor_label=? AND id<>?",
+                    (project_id, dimension_key, floor_label, measurement_id),
                 )
                 self.connection.execute(
                     "UPDATE measurements SET name=?, value=?, unit=?, source_page=?, "
-                    "evidence=?, status='confirmed', dimension_key=? "
+                    "evidence=?, status='confirmed', dimension_key=?, floor_label=? "
                     "WHERE id=? AND project_id=?",
                     (
                         name.strip(), numeric_value, unit.strip(), source_page.strip(),
-                        evidence.strip(), dimension_key, measurement_id, project_id,
+                        evidence.strip(), dimension_key, floor_label,
+                        measurement_id, project_id,
                     ),
                 )
             if candidate_id is not None:
@@ -463,14 +657,15 @@ class ProjectStore:
 
     def list_measurements(self, project_id):
         rows = self.connection.execute(
-            "SELECT id, dimension_key, name, value, unit, source_page, evidence, status "
+            "SELECT id, dimension_key, name, value, unit, source_page, evidence, "
+            "status, floor_label "
             "FROM measurements WHERE project_id=? AND status='confirmed' "
             "AND dimension_key<>'' ORDER BY id",
             (project_id,),
         )
         columns = (
             "id", "dimension_key", "name", "value", "unit", "source_page",
-            "evidence", "status",
+            "evidence", "status", "floor_label",
         )
         return [dict(zip(columns, row)) for row in rows]
 
@@ -505,6 +700,9 @@ class ProjectStore:
         )
         self.connection.execute(
             "DELETE FROM candidate_observations WHERE project_id=?", (project_id,)
+        )
+        self.connection.execute(
+            "DELETE FROM page_floor_assignments WHERE project_id=?", (project_id,)
         )
         self.connection.execute("DELETE FROM project_plans WHERE project_id=?", (project_id,))
         self.connection.execute("DELETE FROM measurements WHERE project_id=?", (project_id,))
